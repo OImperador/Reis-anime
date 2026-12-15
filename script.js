@@ -3,7 +3,7 @@ const PROGRESS_KEY = "reis-anime-progress";
 const CONFIG = window.REIS_ANIME_CONFIG || {};
 const hasSupabaseConfig = Boolean(
     typeof CONFIG.supabaseUrl === "string" &&
-    getWebUrl(CONFIG.supabaseUrl) &&
+    getSecureWebUrl(CONFIG.supabaseUrl) &&
     typeof CONFIG.supabaseAnonKey === "string" &&
     CONFIG.supabaseAnonKey &&
     !CONFIG.supabaseUrl.includes("SEU-PROJETO") &&
@@ -71,6 +71,13 @@ function getWebUrl(value) {
     }
 }
 
+function getSecureWebUrl(value) {
+    const webUrl = getWebUrl(value);
+    if (!webUrl) return null;
+    const url = new URL(webUrl);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+}
+
 function setStatus(message, kind) {
     const status = document.querySelector("#backendStatus");
     status.textContent = message;
@@ -129,10 +136,10 @@ function setupAdminAccess() {
             <span class="section-kicker">Recuperar acesso</span>
             <h2>Definir nova senha</h2>
             <label>Nova senha
-                <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+                <input name="password" type="password" autocomplete="new-password" minlength="6" required>
             </label>
             <label>Confirme a nova senha
-                <input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" required>
+                <input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="6" required>
             </label>
             <p class="form-message" aria-live="polite"></p>
             <button class="primary-button" type="submit">Salvar nova senha</button>
@@ -228,6 +235,10 @@ function setupAdminAccess() {
         };
 
         if (event.submitter?.value === "signup") {
+            if (credentials.password.length < 6) {
+                message.textContent = "Use uma senha com pelo menos 6 caracteres.";
+                return;
+            }
             const { data, error } = await supabaseClient.auth.signUp(credentials);
             if (error) {
                 message.textContent = "Nao foi possivel criar a conta. Confira os dados e tente novamente.";
@@ -401,12 +412,12 @@ function setupCatalogControls() {
         if (!form.reportValidity()) return;
 
         const data = new FormData(form);
-        const imageUrl = getWebUrl(String(data.get("image")).trim());
+        const imageUrl = getSecureWebUrl(String(data.get("image")).trim());
         const bannerValue = String(data.get("banner")).trim();
-        const bannerUrl = bannerValue ? getWebUrl(bannerValue) : imageUrl;
+        const bannerUrl = bannerValue ? getSecureWebUrl(bannerValue) : imageUrl;
         const message = dialog.querySelector(".form-message");
         if (!imageUrl || !bannerUrl) {
-            message.textContent = "Use URLs validas que comecem com http:// ou https://.";
+            message.textContent = "Use URLs HTTPS validas, sem usuario ou senha no endereco.";
             return;
         }
 
@@ -488,7 +499,7 @@ const episodeDialog = createDialog("form-modal", `
             <select name="provider">
                 <option value="direct">Video direto (MP4/WebM)</option>
                 <option value="google_drive">Google Drive</option>
-                <option value="embed">Link incorporado (iframe)</option>
+                <option value="embed">YouTube / Vimeo (incorporado)</option>
             </select>
         </label>
         <label>Titulo do episodio
@@ -497,7 +508,7 @@ const episodeDialog = createDialog("form-modal", `
         <label>Link do video
             <input name="video_url" type="url" required placeholder="https://exemplo.com/episodio-1.mp4">
         </label>
-        <p class="field-hint">Para o Drive, cole o link compartilhável e permita que o player tenha acesso. Use apenas conteúdo que você tem autorização para disponibilizar.</p>
+        <p class="field-hint">Use links HTTPS. No Drive, permita acesso a quem tiver o link. Incorporados aceitam links do YouTube ou Vimeo. Disponibilize apenas conteudo autorizado.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar episodio</button>
     </form>
@@ -512,7 +523,7 @@ const playerDialog = createDialog("player-modal", `
             <p id="playerEpisodeTitle"></p>
         </div>
         <video id="animeVideo" controls playsinline preload="metadata"></video>
-        <iframe id="episodeEmbed" title="Player do episodio" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" hidden></iframe>
+        <iframe id="episodeEmbed" title="Player do episodio" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" hidden></iframe>
         <p class="player-message" id="playerMessage" aria-live="polite"></p>
         <div class="player-toolbar">
             <label class="player-select-label">Episodio
@@ -820,8 +831,10 @@ async function addEpisode(anime, episode = null) {
 
 function googleDrivePreviewUrl(value) {
     try {
-        const url = new URL(value);
-        if (url.protocol !== "https:" || url.hostname !== "drive.google.com") return null;
+        const secureUrl = getSecureWebUrl(value);
+        if (!secureUrl) return null;
+        const url = new URL(secureUrl);
+        if (url.hostname !== "drive.google.com") return null;
         const pathMatch = url.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
         const id = pathMatch?.[1] || url.searchParams.get("id");
         if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) return null;
@@ -831,20 +844,54 @@ function googleDrivePreviewUrl(value) {
     }
 }
 
+function safeEmbedUrl(value) {
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+
+    if (["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].includes(url.hostname)) {
+        const pathMatch = url.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})\/?$/);
+        const videoId = url.hostname === "youtu.be"
+            ? url.pathname.split("/").filter(Boolean)[0]
+            : url.searchParams.get("v") || pathMatch?.[1];
+        if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+        return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    }
+
+    if (["vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) {
+        const videoId = url.hostname === "player.vimeo.com"
+            ? url.pathname.match(/^\/video\/(\d+)\/?$/)?.[1]
+            : url.pathname.match(/^\/(\d+)\/?$/)?.[1];
+        if (!videoId) return null;
+        return `https://player.vimeo.com/video/${videoId}`;
+    }
+
+    return null;
+}
+
 episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const data = new FormData(form);
-    const videoUrl = getWebUrl(String(data.get("video_url")).trim());
+    const videoUrl = getSecureWebUrl(String(data.get("video_url")).trim());
     const provider = String(data.get("provider"));
     const message = episodeDialog.querySelector(".form-message");
     if (!videoUrl) {
-        message.textContent = "Use uma URL valida http:// ou https://.";
+        message.textContent = "Use uma URL HTTPS valida, sem usuario ou senha no endereco.";
+        return;
+    }
+    if (!["direct", "google_drive", "embed"].includes(provider)) {
+        message.textContent = "Escolha uma fonte de video valida.";
         return;
     }
     if (provider === "google_drive" && !googleDrivePreviewUrl(videoUrl)) {
         message.textContent = "Use um link compartilhável válido do Google Drive (drive.google.com).";
+        return;
+    }
+    const embedUrl = provider === "embed" ? safeEmbedUrl(videoUrl) : null;
+    if (provider === "embed" && !embedUrl) {
+        message.textContent = "Incorporados aceitam links de videos do YouTube ou Vimeo.";
         return;
     }
     const episode = {
@@ -852,7 +899,7 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
         season_number: Number(data.get("season_number")),
         episode_number: Number(data.get("episode_number")),
         title: String(data.get("title")).trim(),
-        video_url: videoUrl,
+        video_url: embedUrl || videoUrl,
         provider
     };
     const query = form.dataset.episodeId
@@ -922,7 +969,7 @@ function playEpisode(index, autoplay) {
     if (video.hidden) {
         const embedUrl = episode.provider === "google_drive"
             ? googleDrivePreviewUrl(episode.video_url)
-            : getWebUrl(episode.video_url);
+            : safeEmbedUrl(episode.video_url);
         if (!embedUrl) {
             document.querySelector("#playerMessage").textContent = "O link incorporado deste episodio nao e valido.";
         } else {
