@@ -566,7 +566,7 @@ const playerDialog = createDialog("player-modal", `
 const profileDialog = createDialog("form-modal profile-modal", `
     <button class="modal-close" type="button" aria-label="Fechar perfil">×</button>
     <div class="profile-content">
-        <div>
+        <div class="profile-progress">
             <span class="section-kicker">Sua jornada</span>
             <h2>Meu perfil</h2>
         </div>
