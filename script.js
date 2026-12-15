@@ -47,6 +47,15 @@ const elements = {
     hero: document.querySelector(".hero")
 };
 
+const DEFAULT_GENRES = [
+    ["Action", "Acao"],
+    ["Adventure", "Aventura"],
+    ["Fantasy", "Fantasia"],
+    ["Drama", "Drama"],
+    ["Comedy", "Comedia"],
+    ["Romance", "Romance"]
+];
+
 function escapeHtml(value) {
     const div = document.createElement("div");
     div.textContent = value == null ? "" : String(value);
@@ -280,19 +289,41 @@ function setupCatalogControls() {
         <button class="modal-close" type="button" aria-label="Fechar cadastro">×</button>
         <form class="anime-form" id="addAnimeForm">
             <span class="section-kicker">Somente administrador</span>
-            <h2>Adicionar anime</h2>
+            <h2 id="animeFormTitle">Adicionar anime</h2>
             <label>Titulo
                 <input name="title" type="text" maxlength="100" required>
             </label>
             <div class="form-row">
                 <label>Ano
-                    <input name="year" type="number" min="1900" max="${new Date().getFullYear()}">
+                    <input name="year" type="number" min="1900" max="2200">
                 </label>
                 <label>Nota (0 a 10)
                     <input name="score" type="number" min="0" max="10" step="0.1" value="8" required>
                 </label>
             </div>
-            <label>Generos <span class="field-hint">Segure Ctrl (Windows) ou Command (Mac) para escolher varios.</span>
+            <div class="form-row">
+                <label>Formato
+                    <select name="format">
+                        <option value="TV">Série / TV</option>
+                        <option value="Movie">Filme</option>
+                        <option value="OVA">OVA</option>
+                        <option value="ONA">ONA</option>
+                        <option value="Special">Especial</option>
+                    </select>
+                </label>
+                <label>Status
+                    <select name="status">
+                        <option value="completed">Concluído</option>
+                        <option value="ongoing">Em lançamento</option>
+                        <option value="upcoming">Em breve</option>
+                        <option value="paused">Em pausa</option>
+                    </select>
+                </label>
+                <label>Classificação indicativa
+                    <input name="age_rating" type="text" maxlength="20" placeholder="Ex.: 14+">
+                </label>
+            </div>
+            <label>Gêneros
                 <select name="genres" multiple size="4">
                     <option value="Action">Acao</option>
                     <option value="Adventure">Aventura</option>
@@ -301,6 +332,9 @@ function setupCatalogControls() {
                     <option value="Comedy">Comedia</option>
                     <option value="Romance">Romance</option>
                 </select>
+            </label>
+            <label>Outros gêneros <span class="field-hint">Opcional; separe por vírgulas.</span>
+                <input name="custom_genres" type="text" maxlength="250" placeholder="Ex.: Mistério, Ficção científica">
             </label>
             <label>URL da imagem do poster
                 <input name="image" type="url" required placeholder="https://exemplo.com/poster.jpg">
@@ -317,9 +351,37 @@ function setupCatalogControls() {
     `);
 
     addButton.addEventListener("click", () => {
+        const form = dialog.querySelector("#addAnimeForm");
+        form.reset();
+        delete form.dataset.animeId;
+        dialog.querySelector("#animeFormTitle").textContent = "Adicionar anime";
         dialog.querySelector(".form-message").textContent = "";
         dialog.showModal();
     });
+
+    async function editAnime(anime) {
+        const form = dialog.querySelector("#addAnimeForm");
+        form.reset();
+        form.dataset.animeId = anime.id;
+        form.elements.title.value = anime.title || "";
+        form.elements.year.value = anime.year || "";
+        form.elements.score.value = anime.score ?? 0;
+        form.elements.format.value = anime.format || "TV";
+        form.elements.status.value = anime.status || "completed";
+        form.elements.age_rating.value = anime.age_rating || "";
+        form.elements.image.value = anime.image_url || anime.image || "";
+        form.elements.banner.value = anime.banner_url || anime.banner || "";
+        form.elements.synopsis.value = anime.synopsis || "";
+        const knownGenres = [...form.elements.genres.options].map(option => option.value);
+        const genres = Array.isArray(anime.genres) ? anime.genres : [];
+        [...form.elements.genres.options].forEach(option => {
+            option.selected = genres.includes(option.value);
+        });
+        form.elements.custom_genres.value = genres.filter(genre => !knownGenres.includes(genre)).join(", ");
+        dialog.querySelector("#animeFormTitle").textContent = "Editar anime";
+        dialog.querySelector(".form-message").textContent = "";
+        dialog.showModal();
+    }
 
     dialog.querySelector("#addAnimeForm").addEventListener("submit", async event => {
         event.preventDefault();
@@ -336,23 +398,36 @@ function setupCatalogControls() {
             return;
         }
 
+        const knownGenres = data.getAll("genres");
+        const customGenres = String(data.get("custom_genres") || "")
+            .split(",")
+            .map(genre => genre.trim())
+            .filter(Boolean);
         const anime = {
             title: String(data.get("title")).trim(),
             year: data.get("year") ? Number(data.get("year")) : null,
             score: Number(data.get("score")),
-            genres: data.getAll("genres"),
+            genres: [...new Set([...knownGenres, ...customGenres])],
             synopsis: String(data.get("synopsis")).trim(),
             image_url: imageUrl,
-            banner_url: bannerUrl
+            banner_url: bannerUrl,
+            format: String(data.get("format")),
+            status: String(data.get("status")),
+            age_rating: String(data.get("age_rating")).trim()
         };
-        const { error } = await supabaseClient.from("animes").insert(anime);
+        const query = form.dataset.animeId
+            ? supabaseClient.from("animes").update(anime).eq("id", form.dataset.animeId)
+            : supabaseClient.from("animes").insert(anime);
+        const editedAnimeId = form.dataset.animeId;
+        const { error } = await query;
         if (error) {
-            message.textContent = "Nao foi possivel salvar o anime. Verifique a conexao e as permissoes.";
-            console.error("Falha ao adicionar anime.", error);
+            message.textContent = "Nao foi possivel salvar o anime. Confira os dados, a conexao e as permissoes.";
+            console.error("Falha ao salvar anime.", error);
             return;
         }
 
         form.reset();
+        delete form.dataset.animeId;
         dialog.close();
         favoritesOnly = false;
         searchTerm = "";
@@ -360,29 +435,45 @@ function setupCatalogControls() {
         elements.search.value = "";
         document.querySelectorAll(".genre").forEach(button => button.classList.toggle("active", button.dataset.genre === "Todos"));
         await loadCatalog();
+        if (editedAnimeId) {
+            const updatedAnime = animes.find(item => String(item.id) === String(editedAnimeId));
+            if (updatedAnime && elements.modal.open) openAnimeModal(updatedAnime);
+        }
         document.querySelector("#catalogo").scrollIntoView();
     });
 
-    return addButton;
+    return { addButton, editAnime };
 }
 
-const addAnimeButton = setupCatalogControls();
+const { addButton: addAnimeButton, editAnime } = setupCatalogControls();
 
 const episodeDialog = createDialog("form-modal", `
     <button class="modal-close" type="button" aria-label="Fechar episodio">×</button>
     <form class="anime-form" id="addEpisodeForm">
         <span class="section-kicker">Somente administrador</span>
-        <h2>Adicionar episodio</h2>
-        <label>Numero do episodio
-            <input name="episode_number" type="number" min="1" required>
+        <h2 id="episodeFormTitle">Adicionar episodio</h2>
+        <div class="form-row">
+            <label>Temporada
+                <input name="season_number" type="number" min="1" value="1" required>
+            </label>
+            <label>Numero do episodio
+                <input name="episode_number" type="number" min="1" required>
+            </label>
+        </div>
+        <label>Fonte do video
+            <select name="provider">
+                <option value="direct">Video direto (MP4/WebM)</option>
+                <option value="google_drive">Google Drive</option>
+                <option value="embed">Link incorporado (iframe)</option>
+            </select>
         </label>
         <label>Titulo do episodio
             <input name="title" type="text" maxlength="120" placeholder="Opcional">
         </label>
-        <label>URL direta do video (MP4/WebM)
+        <label>Link do video
             <input name="video_url" type="url" required placeholder="https://exemplo.com/episodio-1.mp4">
         </label>
-        <p class="field-hint">Use um link direto para um video que voce tem autorizacao para disponibilizar.</p>
+        <p class="field-hint">Para o Drive, cole o link compartilhável e permita que o player tenha acesso. Use apenas conteúdo que você tem autorização para disponibilizar.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar episodio</button>
     </form>
@@ -397,12 +488,13 @@ const playerDialog = createDialog("player-modal", `
             <p id="playerEpisodeTitle"></p>
         </div>
         <video id="animeVideo" controls playsinline preload="metadata"></video>
+        <iframe id="episodeEmbed" title="Player do episodio" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" hidden></iframe>
         <p class="player-message" id="playerMessage" aria-live="polite"></p>
         <div class="player-toolbar">
             <label class="player-select-label">Episodio
                 <select id="playerEpisodeSelect"></select>
             </label>
-            <label class="player-select-label">Velocidade
+            <label class="player-select-label" id="playbackRateLabel">Velocidade
                 <select id="playbackRate">
                     <option value="0.75">0.75x</option>
                     <option value="1" selected>1x</option>
@@ -420,7 +512,34 @@ const playerDialog = createDialog("player-modal", `
 `);
 
 function episodeList(anime) {
-    return [...(anime.anime_episodes || [])].sort((a, b) => a.episode_number - b.episode_number);
+    return [...(anime.anime_episodes || [])].sort((a, b) =>
+        Number(a.season_number || 1) - Number(b.season_number || 1) ||
+        Number(a.episode_number) - Number(b.episode_number)
+    );
+}
+
+function animeStatusLabel(status) {
+    return ({
+        completed: "Concluído",
+        ongoing: "Em lançamento",
+        upcoming: "Em breve",
+        paused: "Em pausa"
+    })[status] || status || "Concluído";
+}
+
+function renderGenreControls() {
+    const genres = [...new Set([
+        ...DEFAULT_GENRES.map(([value]) => value),
+        ...animes.flatMap(anime => Array.isArray(anime.genres) ? anime.genres : [])
+    ])];
+    if (!genres.includes(activeGenre)) activeGenre = "Todos";
+    const labels = new Map(DEFAULT_GENRES);
+    document.querySelector("#genreList").innerHTML = [
+        ["Todos", "Todos"],
+        ...genres.map(genre => [genre, labels.get(genre) || genre])
+    ].map(([value, label]) => `
+        <button class="genre ${activeGenre === value ? "active" : ""}" type="button" data-genre="${escapeHtml(value)}">${escapeHtml(label)}</button>
+    `).join("");
 }
 
 function updateAdminControls() {
@@ -463,6 +582,7 @@ async function checkAdmin(session) {
 async function loadCatalog() {
     if (!supabaseClient) {
         animes = [];
+        renderGenreControls();
         renderAnimes();
         renderRanking();
         setHero(null);
@@ -490,6 +610,7 @@ async function loadCatalog() {
         banner: anime.banner_url || anime.image_url,
         episodes: episodeList(anime).length
     }));
+    renderGenreControls();
     renderAnimes();
     renderRanking();
     setHero(animes[0] || null);
@@ -546,7 +667,7 @@ function renderAnimes() {
                 </button>
             </div>
             <h3>${escapeHtml(anime.titleEnglish || anime.title)}</h3>
-            <p>${anime.year || "Ano nao informado"} · ${episodeList(anime).length} episodios</p>
+            <p>${escapeHtml(anime.format || "TV")} · ${anime.year || "Ano nao informado"} · ${new Set(episodeList(anime).map(episode => Number(episode.season_number || 1))).size} temporadas</p>
         </article>
     `).join("");
     elements.empty.hidden = filtered.length !== 0;
@@ -590,6 +711,7 @@ function setHero(anime) {
     document.querySelector("#heroRating").textContent = Number(anime.score || 0).toFixed(1);
     document.querySelector("#heroYear").textContent = anime.year || "Ano nao informado";
     document.querySelector("#heroEpisodes").textContent = `${episodeList(anime).length} episodios`;
+    document.querySelector(".hero-meta .badge").textContent = anime.age_rating || anime.format || "Anime";
     document.querySelector("#heroSynopsis").textContent = anime.synopsis || "";
     updateHeroFavorite();
 }
@@ -616,37 +738,73 @@ function openAnimeModal(anime) {
             <img src="${escapeHtml(anime.image)}" alt="${escapeHtml(anime.title)}">
             <div class="modal-text">
                 <h2>${escapeHtml(anime.titleEnglish || anime.title)}</h2>
-                <div class="modal-meta">★ ${Number(anime.score || 0).toFixed(1)} · ${anime.year || "Ano nao informado"} · ${episodes.length} episodios</div>
+                <div class="modal-meta">★ ${Number(anime.score || 0).toFixed(1)} · ${anime.year || "Ano nao informado"} · ${escapeHtml(anime.format || "TV")} · ${escapeHtml(animeStatusLabel(anime.status))} · ${escapeHtml(anime.age_rating || "Classificação livre")} · ${episodes.length} episodios</div>
                 <p>${escapeHtml(anime.synopsis || "Descricao indisponivel.")}</p>
+                ${anime.genres?.length ? `<p class="anime-genres">${anime.genres.map(genre => `<span>${escapeHtml(genre)}</span>`).join("")}</p>` : ""}
+                ${isAdmin ? '<button class="small-action" type="button" data-edit-anime>Editar informações do anime</button>' : ""}
                 <div class="episode-heading">
-                    <h3>Episodios</h3>
+                    <h3>Temporadas e episodios</h3>
                     ${isAdmin ? '<button class="small-action" type="button" data-add-episode>+ Adicionar episodio</button>' : ""}
                 </div>
-                ${episodes.length ? `<ol class="episode-list">${episodes.map((episode, index) => `
-                    <li>
-                        <button class="episode-play" type="button" data-play-episode="${index}">
-                            <span class="episode-number">${String(episode.episode_number).padStart(2, "0")}</span>
-                            <span>${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</span>
-                            <span class="episode-play-icon">▶</span>
-                        </button>
-                        ${isAdmin ? `<button class="episode-delete" type="button" data-delete-episode="${escapeHtml(episode.id)}" aria-label="Remover episodio ${episode.episode_number}">×</button>` : ""}
-                    </li>
-                `).join("")}</ol>` : '<p class="field-hint">Nenhum episodio cadastrado.</p>'}
+                ${episodes.length ? [...new Set(episodes.map(episode => Number(episode.season_number || 1)))].map(season => `
+                    <section class="season-group">
+                        <h4>Temporada ${season}</h4>
+                        <ol class="episode-list">${episodes.map((episode, index) => ({ episode, index }))
+                            .filter(item => Number(item.episode.season_number || 1) === season)
+                            .map(({ episode, index }) => `
+                            <li>
+                                <button class="episode-play" type="button" data-play-episode="${index}">
+                                    <span class="episode-number">${String(episode.episode_number).padStart(2, "0")}</span>
+                                    <span>${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</span>
+                                    <span class="episode-play-icon">▶</span>
+                                </button>
+                                ${isAdmin ? `<button class="episode-edit" type="button" data-edit-episode="${escapeHtml(episode.id)}" aria-label="Editar episodio ${episode.episode_number}">Editar</button><button class="episode-delete" type="button" data-delete-episode="${escapeHtml(episode.id)}" aria-label="Remover episodio ${episode.episode_number}">×</button>` : ""}
+                            </li>
+                        `).join("")}</ol>
+                    </section>
+                `).join("") : '<p class="field-hint">Nenhum episodio cadastrado.</p>'}
                 ${isAdmin ? '<button class="danger-button" type="button" data-delete-anime>Remover anime</button>' : ""}
             </div>
         </div>
     `;
     const banner = elements.modalContent.querySelector(".modal-banner");
     banner.style.backgroundImage = `linear-gradient(90deg, rgba(9,9,15,.15), rgba(9,9,15,.55)), url("${anime.banner || anime.image}")`;
-    elements.modal.showModal();
+    if (!elements.modal.open) elements.modal.showModal();
 }
 
-async function addEpisode(anime) {
+async function addEpisode(anime, episode = null) {
     const form = episodeDialog.querySelector("#addEpisodeForm");
     episodeDialog.querySelector(".form-message").textContent = "";
     form.reset();
     form.dataset.animeId = anime.id;
+    if (episode) {
+        form.dataset.episodeId = episode.id;
+        form.elements.season_number.value = episode.season_number || 1;
+        form.elements.episode_number.value = episode.episode_number;
+        form.elements.title.value = episode.title || "";
+        form.elements.provider.value = episode.provider || "direct";
+        form.elements.video_url.value = episode.video_url || "";
+        episodeDialog.querySelector("#episodeFormTitle").textContent = "Editar episodio";
+    } else {
+        delete form.dataset.episodeId;
+        const seasons = episodeList(anime).map(item => Number(item.season_number || 1));
+        form.elements.season_number.value = seasons.length ? Math.max(...seasons) : 1;
+        episodeDialog.querySelector("#episodeFormTitle").textContent = "Adicionar episodio";
+    }
     episodeDialog.showModal();
+}
+
+function googleDrivePreviewUrl(value) {
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.hostname !== "drive.google.com") return null;
+        const pathMatch = url.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+        const id = pathMatch?.[1] || url.searchParams.get("id");
+        if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) return null;
+        return `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+    } catch {
+        return null;
+    }
 }
 
 episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async event => {
@@ -655,27 +813,44 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
     if (!form.reportValidity()) return;
     const data = new FormData(form);
     const videoUrl = getWebUrl(String(data.get("video_url")).trim());
+    const provider = String(data.get("provider"));
     const message = episodeDialog.querySelector(".form-message");
     if (!videoUrl) {
-        message.textContent = "Use uma URL valida http:// ou https:// para o arquivo de video.";
+        message.textContent = "Use uma URL valida http:// ou https://.";
         return;
     }
-    const { error } = await supabaseClient.from("anime_episodes").insert({
+    if (provider === "google_drive" && !googleDrivePreviewUrl(videoUrl)) {
+        message.textContent = "Use um link compartilhável válido do Google Drive (drive.google.com).";
+        return;
+    }
+    const episode = {
         anime_id: form.dataset.animeId,
+        season_number: Number(data.get("season_number")),
         episode_number: Number(data.get("episode_number")),
         title: String(data.get("title")).trim(),
-        video_url: videoUrl
-    });
+        video_url: videoUrl,
+        provider
+    };
+    const query = form.dataset.episodeId
+        ? supabaseClient.from("anime_episodes").update(episode).eq("id", form.dataset.episodeId)
+        : supabaseClient.from("anime_episodes").insert(episode);
+    const { error } = await query;
     if (error) {
-        message.textContent = "Nao foi possivel salvar. Confira se esse numero de episodio ja existe.";
-        console.error("Falha ao adicionar episodio.", error);
+        message.textContent = "Nao foi possivel salvar. Confira se esse episodio ja existe nesta temporada.";
+        console.error("Falha ao salvar episodio.", error);
         return;
     }
+    const animeId = form.dataset.animeId;
     episodeDialog.close();
     await loadCatalog();
-    const anime = animes.find(item => item.id === form.dataset.animeId);
+    const anime = animes.find(item => item.id === animeId);
     if (anime) openAnimeModal(anime);
 });
+
+async function editEpisode(episodeId) {
+    const episode = episodeList(activeAnime).find(item => String(item.id) === String(episodeId));
+    if (episode) await addEpisode(activeAnime, episode);
+}
 
 async function removeEpisode(episodeId) {
     if (!isAdmin || !window.confirm("Remover este episodio?")) return;
@@ -708,25 +883,49 @@ function playEpisode(index, autoplay) {
     activeEpisodeIndex = index;
     const episode = episodes[index];
     const video = document.querySelector("#animeVideo");
+    const embed = document.querySelector("#episodeEmbed");
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
-    document.querySelector("#playerEpisodeTitle").textContent = `${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
+    document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
     document.querySelector("#playerMessage").textContent = "";
     video.pause();
-    video.src = episode.video_url;
-    video.load();
-    video.onloadedmetadata = () => {
-        const progress = Number(readStorage(savedProgressKey(episode), 0));
-        if (progress > 5 && (!video.duration || progress < video.duration - 5)) video.currentTime = progress;
-    };
-    video.onerror = () => {
-        document.querySelector("#playerMessage").textContent = "Nao foi possivel carregar este video. Verifique o link, o formato MP4/WebM e as permissoes do servidor.";
-    };
-    video.onended = () => {
-        if (activeEpisodeIndex < episodes.length - 1) playEpisode(activeEpisodeIndex + 1, true);
-        else document.querySelector("#playerMessage").textContent = "Voce chegou ao ultimo episodio.";
-    };
+    video.onloadedmetadata = null;
+    video.onerror = null;
+    video.onended = null;
+    embed.hidden = true;
+    embed.removeAttribute("src");
+    video.hidden = episode.provider && episode.provider !== "direct";
+    document.querySelector("#playbackRateLabel").hidden = video.hidden;
+    if (video.hidden) {
+        const embedUrl = episode.provider === "google_drive"
+            ? googleDrivePreviewUrl(episode.video_url)
+            : getWebUrl(episode.video_url);
+        if (!embedUrl) {
+            document.querySelector("#playerMessage").textContent = "O link incorporado deste episodio nao e valido.";
+        } else {
+            embed.title = `${activeAnime.title} - ${episode.title || `Episodio ${episode.episode_number}`}`;
+            embed.src = embedUrl;
+            embed.hidden = false;
+            document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
+        }
+        video.removeAttribute("src");
+        video.load();
+    } else {
+        video.src = episode.video_url;
+        video.load();
+        video.onloadedmetadata = () => {
+            const progress = Number(readStorage(savedProgressKey(episode), 0));
+            if (progress > 5 && (!video.duration || progress < video.duration - 5)) video.currentTime = progress;
+        };
+        video.onerror = () => {
+            document.querySelector("#playerMessage").textContent = "Nao foi possivel carregar este video. Verifique o link, o formato MP4/WebM e as permissoes do servidor.";
+        };
+        video.onended = () => {
+            if (activeEpisodeIndex < episodes.length - 1) playEpisode(activeEpisodeIndex + 1, true);
+            else document.querySelector("#playerMessage").textContent = "Voce chegou ao ultimo episodio.";
+        };
+    }
     syncPlayerNavigation();
-    if (autoplay) {
+    if (autoplay && !video.hidden) {
         video.play().catch(error => {
             console.warn("A reproducao automatica foi bloqueada pelo navegador.", error);
             document.querySelector("#playerMessage").textContent = "O episodio esta pronto. Pressione Play para iniciar.";
@@ -757,9 +956,14 @@ document.querySelector("#nextEpisode").addEventListener("click", () => playEpiso
 
 playerDialog.addEventListener("close", () => {
     const video = document.querySelector("#animeVideo");
+    const embed = document.querySelector("#episodeEmbed");
     video.pause();
+    video.hidden = false;
+    document.querySelector("#playbackRateLabel").hidden = false;
     video.removeAttribute("src");
     video.load();
+    embed.removeAttribute("src");
+    embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
     reopenAnimeAfterPlayer = false;
 });
@@ -809,13 +1013,22 @@ elements.modal.addEventListener("click", async event => {
         reopenAnimeAfterPlayer = true;
         const episodes = episodeList(activeAnime);
         const selector = document.querySelector("#playerEpisodeSelect");
-        selector.innerHTML = episodes.map((episode, index) => `<option value="${index}">${episode.episode_number}. ${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</option>`).join("");
+        selector.innerHTML = episodes.map((episode, index) => `<option value="${index}">T${episode.season_number || 1} · ${episode.episode_number}. ${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</option>`).join("");
         playerDialog.showModal();
         playEpisode(Number(playButton.dataset.playEpisode), true);
         return;
     }
     if (event.target.closest("[data-add-episode]")) {
         await addEpisode(activeAnime);
+        return;
+    }
+    if (event.target.closest("[data-edit-anime]")) {
+        await editAnime(activeAnime);
+        return;
+    }
+    const editEpisodeButton = event.target.closest("[data-edit-episode]");
+    if (editEpisodeButton) {
+        await editEpisode(editEpisodeButton.dataset.editEpisode);
         return;
     }
     const deleteEpisodeButton = event.target.closest("[data-delete-episode]");
