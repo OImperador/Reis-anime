@@ -10,8 +10,30 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html { scroll-behavior: smooth; }
+
+:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.skip-link {
+    position: fixed;
+    z-index: 2000;
+    top: 12px;
+    left: 12px;
+    transform: translateY(-160%);
+    border-radius: 7px;
+    padding: 10px 14px;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 700;
+    text-decoration: none;
+    transition: transform .18s ease;
+}
+.skip-link:focus { transform: translateY(0); }
 
 body {
     margin: 0;
@@ -225,6 +247,34 @@ button, a { -webkit-tap-highlight-color: transparent; }
     color: #d1d1d8;
     line-height: 1.65;
 }
+.continue-section {
+    width: min(1200px, 89%);
+    margin: -22px auto 42px;
+    position: relative;
+    z-index: 2;
+}
+.continue-section[hidden] { display: none; }
+.continue-heading { margin-bottom: 12px; }
+.continue-heading h2 { margin: 4px 0 0; font-family: "Oswald", sans-serif; font-size: 25px; text-transform: uppercase; }
+.continue-card {
+    display: grid;
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 18px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 14px;
+    background: var(--surface);
+    box-shadow: 0 12px 35px rgba(0, 0, 0, .2);
+}
+.continue-card > img { width: 90px; height: 118px; border-radius: 8px; object-fit: cover; background: var(--surface-2); }
+.continue-copy { min-width: 0; }
+.continue-copy h3 { overflow: hidden; margin: 0 0 5px; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.continue-copy > p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.continue-progress { height: 6px; overflow: hidden; border-radius: 4px; background: var(--surface-2); }
+.continue-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.continue-copy .continue-progress-label { margin: 5px 0 0; font-size: 11px; }
+.continue-card .primary-button { min-width: 130px; }
 .hero-actions { display: flex; gap: 12px; }
 .primary-button, .secondary-button {
     height: 48px;
@@ -299,6 +349,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
     cursor: pointer;
 }
 .add-anime-button:hover { background: var(--accent); color: #fff; }
+.admin-audit-button { height: 44px; flex: 0 0 auto; padding: 0 14px; }
 
 .genre-list { display: flex; gap: 9px; margin-bottom: 26px; overflow-x: auto; scrollbar-width: none; }
 .genre-list::-webkit-scrollbar { display: none; }
@@ -384,6 +435,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
     white-space: nowrap;
 }
 .anime-card p { margin: 0; color: var(--muted); font-size: 12px; }
+.anime-card-draft { position: absolute; z-index: 2; top: 10px; left: 10px; border: 1px solid rgba(255, 200, 87, .4); border-radius: 12px; padding: 4px 8px; background: rgba(15, 15, 22, .9); color: #ffd36d; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
 .empty-state { padding: 60px 20px; text-align: center; color: var(--muted); }
 .empty-state span { color: var(--text); font-size: 20px; font-weight: 700; }
 
@@ -517,6 +569,24 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .modal-text h2 { margin: 0 0 8px; font-family: "Oswald", sans-serif; font-size: 30px; }
 .modal-text .modal-meta { color: var(--muted); font-size: 13px; }
 .modal-text p { color: var(--muted); line-height: 1.6; }
+.publication-label { display: inline-flex; align-items: center; border: 1px solid rgba(255, 200, 87, .38); border-radius: 12px; padding: 4px 9px; color: #d29d2e; font-size: 11px; font-weight: 800; }
+.admin-audit { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; }
+.admin-audit h3 { margin: 0 0 10px; font-family: "Oswald", sans-serif; font-size: 19px; text-transform: uppercase; }
+.admin-audit-list { display: grid; gap: 7px; max-height: 200px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.admin-audit-item { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--surface-2); font-size: 12px; }
+.admin-audit-summary { display: flex; justify-content: space-between; gap: 12px; }
+.admin-audit-item time { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
+.admin-audit-details summary { width: fit-content; color: var(--accent); cursor: pointer; font-weight: 700; }
+.admin-audit-details dl { display: grid; gap: 8px; margin: 8px 0 0; }
+.admin-audit-details dl > div { display: grid; grid-template-columns: minmax(100px, .7fr) 2fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 7px; }
+.admin-audit-details dt { color: var(--muted); font-weight: 700; }
+.admin-audit-details dd { display: grid; gap: 4px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.admin-audit-status { min-height: 1.4em; color: var(--muted); }
+.admin-audit-modal { width: min(820px, calc(100% - 32px)); }
+.admin-audit-modal .admin-audit-list { max-height: min(62vh, 620px); }
+.admin-audit-modal .admin-audit-item { padding: 12px; }
+.admin-audit-content h2 { margin: 5px 0; font-family: "Oswald", sans-serif; font-size: 28px; text-transform: uppercase; }
+.admin-audit-empty { margin: 0; color: var(--muted); font-size: 12px; }
 .form-modal { width: min(620px, calc(100% - 32px)); padding: 30px; }
 .login-modal { width: min(440px, calc(100% - 32px)); }
 .profile-modal { width: min(760px, calc(100% - 32px)); }
@@ -663,6 +733,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 @keyframes rank-sparkle { 50% { transform: rotate(20deg) scale(1.25); } }
 @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
     .rank-toast.show, .rank-toast-icon { animation: none; }
     .danger-button { transition: none; }
 }
@@ -933,6 +1005,19 @@ button, a { -webkit-tap-highlight-color: transparent; }
     cursor: pointer;
 }
 .episode-edit:hover { border-color: var(--accent); color: var(--text); }
+.episode-publish {
+    min-height: 34px;
+    border: 1px solid rgba(255, 61, 110, .4);
+    border-radius: 6px;
+    padding: 0 8px;
+    background: rgba(255, 61, 110, .1);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.episode-publish:hover { background: var(--accent); color: #fff; }
+.publish-anime-button { min-height: 40px; height: auto; margin: 14px 0; padding: 9px 13px; font-size: 12px; }
 .danger-button {
     border: 1px solid rgba(255,61,110,.55);
     border-radius: 7px;
@@ -979,6 +1064,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .anime-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .section-heading { align-items: center; flex-wrap: wrap; }
     .search-box { width: 220px; }
+    .continue-section { width: 89%; margin-top: 0; }
 }
 @media (max-width: 560px) {
     .brand span:last-child { display: none; }
@@ -998,6 +1084,15 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .add-anime-button { height: 40px; padding: 0 11px; font-size: 12px; }
     .anime-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
     .ranking-list { grid-template-columns: 1fr; }
+    .continue-section { width: calc(100% - 36px); margin: 0 auto 30px; }
+    .continue-card { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px; }
+    .continue-card > img { width: 64px; height: 88px; grid-row: span 2; }
+    .continue-card .primary-button { grid-column: 1 / -1; width: 100%; }
+    .continue-copy h3 { font-size: 15px; }
+    .continue-copy > p { line-height: 1.45; }
+    .admin-audit-summary { flex-direction: column; gap: 4px; }
+    .admin-audit-button { height: 40px; padding: 0 11px; font-size: 12px; }
+    .admin-audit-details dl > div { grid-template-columns: 1fr; gap: 4px; }
     .modal-banner { height: 180px; }
     .modal-info { grid-template-columns: 1fr; padding: 0 18px 22px; }
     .modal-info img { width: 110px; }
