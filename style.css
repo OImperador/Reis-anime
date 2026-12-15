@@ -694,8 +694,43 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .bulk-import-panel[hidden] { display: none; }
 .bulk-import-panel summary { color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; }
+.bulk-import-panel summary::marker { color: var(--accent); }
 .bulk-import-panel[open] summary { margin-bottom: 2px; color: var(--accent); }
 .bulk-import-panel > p { margin: 0; }
+.bulk-import-panel > label { gap: 9px; }
+.bulk-import-panel input[type="file"] {
+    min-height: 48px;
+    border: 1px dashed rgba(255, 255, 255, .18);
+    border-radius: 9px;
+    padding: 7px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+.bulk-import-panel input[type="file"]:hover { border-color: rgba(255, 61, 110, .55); }
+.bulk-import-panel input[type="file"]:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 61, 110, .12);
+}
+.bulk-import-panel input[type="file"]::file-selector-button {
+    min-height: 32px;
+    margin-right: 10px;
+    border: 1px solid rgba(255, 61, 110, .3);
+    border-radius: 6px;
+    padding: 0 11px;
+    background: rgba(255, 61, 110, .12);
+    color: var(--accent);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+}
+.bulk-import-panel input[type="file"]::file-selector-button:hover {
+    background: var(--accent);
+    color: #fff;
+}
 .bulk-import-status { margin: 0; color: var(--muted); font-size: 12px; }
 .bulk-import-status:empty { display: none; }
 .bulk-import-panel .secondary-button { justify-self: start; height: 40px; border-color: var(--line); background: var(--surface); color: var(--text); font-size: 12px; }
