@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#09090f">
+    <title>Reis Anime - Descubra seu próximo anime</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="navbar">
+        <a class="brand" href="#" aria-label="Reis Anime inicio">
+            <span class="brand-mark">R</span>
+            <span>REIS <b>ANIME</b></span>
+        </a>
+
+        <nav class="nav-links" aria-label="Navegacao principal">
+            <a class="active" href="#inicio">Inicio</a>
+            <a href="#catalogo">Catalogo</a>
+            <a href="#em-alta">Em alta</a>
+        </nav>
+
+        <div class="nav-actions">
+            <button class="icon-button" id="themeToggle" type="button" aria-label="Alternar tema">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42M18.36 5.64l-1.42 1.42M7.06 16.94l-1.42 1.42"/><circle cx="12" cy="12" r="4"/></svg>
+            </button>
+            <button class="icon-button" id="favoritesButton" type="button" aria-label="Ver favoritos">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z"/></svg>
+                <span class="favorite-count" id="favoriteCount">0</span>
+            </button>
+            <div class="avatar" aria-label="Perfil">R</div>
+        </div>
+    </header>
+
+    <main>
+        <section class="hero" id="inicio">
+            <div class="hero-backdrop" id="heroBackdrop"></div>
+            <div class="hero-overlay"></div>
+            <div class="hero-content">
+                <span class="eyebrow">Destaque da semana</span>
+                <h1 id="heroTitle">Attack on Titan</h1>
+                <div class="hero-meta">
+                    <span class="rating">★ <strong id="heroRating">9.1</strong></span>
+                    <span id="heroYear">2013</span>
+                    <span id="heroEpisodes">25 episodios</span>
+                    <span class="badge">16+</span>
+                </div>
+                <p id="heroSynopsis">Humanos lutam pela sobrevivencia contra titas gigantes em uma cidade cercada por enormes muros.</p>
+                <div class="hero-actions">
+                    <button class="primary-button" id="watchButton" type="button">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z"/></svg>
+                        Ver agora
+                    </button>
+                    <button class="secondary-button" id="heroFavorite" type="button">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z"/></svg>
+                        Minha lista
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="catalog-section" id="catalogo">
+            <div class="section-heading">
+                <div>
+                    <span class="section-kicker">Explore</span>
+                    <h2>Populares agora</h2>
+                </div>
+                <div class="search-box">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                    <input id="searchInput" type="search" placeholder="Buscar anime..." autocomplete="off">
+                </div>
+            </div>
+
+            <div class="genre-list" id="genreList" aria-label="Filtros por genero">
+                <button class="genre active" type="button" data-genre="Todos">Todos</button>
+                <button class="genre" type="button" data-genre="Action">Acao</button>
+                <button class="genre" type="button" data-genre="Adventure">Aventura</button>
+                <button class="genre" type="button" data-genre="Fantasy">Fantasia</button>
+                <button class="genre" type="button" data-genre="Drama">Drama</button>
+                <button class="genre" type="button" data-genre="Comedy">Comedia</button>
+                <button class="genre" type="button" data-genre="Romance">Romance</button>
+            </div>
+
+            <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
+            <div class="empty-state" id="emptyState" hidden>
+                <span>Sem resultados</span>
+                <p>Tente buscar por outro titulo ou genero.</p>
+            </div>
+        </section>
+
+        <section class="catalog-section trending-section" id="em-alta">
+            <div class="section-heading">
+                <div>
+                    <span class="section-kicker">O que todos assistem</span>
+                    <h2>Em alta</h2>
+                </div>
+            </div>
+            <div class="ranking-list" id="rankingList"></div>
+        </section>
+    </main>
+
+    <dialog class="anime-modal" id="animeModal">
+        <button class="modal-close" id="modalClose" type="button" aria-label="Fechar">×</button>
+        <div class="modal-content" id="modalContent"></div>
+    </dialog>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
