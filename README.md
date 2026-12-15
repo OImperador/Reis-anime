@@ -5,14 +5,8 @@ Catalogo publico com cadastro administrativo protegido por Supabase e player de 
 ## Configuracao do Supabase
 
 1. Crie um projeto no Supabase e, em **Authentication > Users**, crie a conta que sera a unica administradora. Desative o cadastro publico de usuarios.
-2. No **SQL Editor**, execute o arquivo `supabase-setup.sql`.
-3. Adicione somente a conta administradora a lista permitida, substituindo o e-mail:
-
-   ```sql
-   insert into public.site_admins (user_id)
-   select id from auth.users where email = 'SEU_EMAIL';
-   ```
-
+2. Abra `supabase-setup.sql` e, **no final do arquivo**, troque `SEU_EMAIL` pelo e-mail exato dessa conta. Esse e o comando que autoriza sua conta.
+3. No **SQL Editor** do Supabase, execute o arquivo `supabase-setup.sql` completo. Se o e-mail nao corresponder a um usuario existente, o SQL exibira um erro.
 4. Copie a **Project URL** e a chave **anon/public** das configuracoes da API do Supabase para `supabase-config.js`.
 5. Publique os arquivos como um site estatico. Cadastre a URL publicada e a URL local de desenvolvimento em **Authentication > URL Configuration** no Supabase.
 
