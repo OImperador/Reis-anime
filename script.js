@@ -322,6 +322,11 @@ function setupCatalogControls() {
             <label>Titulo
                 <input name="title" type="text" maxlength="100" required>
             </label>
+            <div class="metadata-lookup">
+                <button class="secondary-button metadata-search-button" id="metadataSearchButton" type="button">Buscar dados automaticamente</button>
+                <p class="field-hint" id="metadataSearchStatus" aria-live="polite">Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.</p>
+                <div class="metadata-results" id="metadataResults" aria-live="polite" hidden></div>
+            </div>
             <div class="form-row two-column">
                 <label>Ano
                     <span class="number-input">
@@ -391,16 +396,148 @@ function setupCatalogControls() {
         </form>
     `);
 
+    const metadataSearchButton = dialog.querySelector("#metadataSearchButton");
+    const metadataSearchStatus = dialog.querySelector("#metadataSearchStatus");
+    const metadataResults = dialog.querySelector("#metadataResults");
+    let metadataCandidates = [];
+    let metadataSearchGeneration = 0;
+
+    async function searchAnimeMetadata() {
+        const query = formTitleValue();
+        if (!query) {
+            metadataSearchStatus.textContent = "Digite o título do anime antes de buscar.";
+            dialog.querySelector('input[name="title"]').focus();
+            return;
+        }
+
+        const generation = ++metadataSearchGeneration;
+        metadataSearchButton.disabled = true;
+        metadataSearchStatus.textContent = "Buscando correspondências…";
+        metadataResults.hidden = true;
+        metadataCandidates = [];
+        try {
+            const params = new URLSearchParams({ q: query, limit: "5", sfw: "true" });
+            const response = await fetch(`https://api.jikan.moe/v4/anime?${params}`);
+            if (generation !== metadataSearchGeneration) return;
+            if (!response.ok) {
+                if (response.status === 429) throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
+                throw new Error(`O catálogo de dados respondeu com erro (${response.status}).`);
+            }
+            const result = await response.json();
+            if (generation !== metadataSearchGeneration) return;
+            metadataCandidates = Array.isArray(result.data) ? result.data : [];
+            if (!metadataCandidates.length) {
+                metadataSearchStatus.textContent = "Nenhum resultado encontrado. Você pode preencher os dados manualmente.";
+                return;
+            }
+            metadataResults.innerHTML = metadataCandidates.map((candidate, index) => {
+                const year = candidate.year || candidate.aired?.prop?.from?.year || "";
+                const type = candidate.type || "Anime";
+                return `<button class="metadata-result" type="button" data-metadata-index="${index}">
+                    <strong>${escapeHtml(candidate.title_english || candidate.title || "Título sem nome")}</strong>
+                    <span>${escapeHtml([type, year].filter(Boolean).join(" · "))}</span>
+                </button>`;
+            }).join("");
+            metadataResults.hidden = false;
+            metadataSearchStatus.textContent = "Escolha a correspondência correta para preencher os campos.";
+        } catch (error) {
+            if (generation !== metadataSearchGeneration) return;
+            metadataSearchStatus.textContent = error.message || "Não foi possível consultar os dados. Confira a conexão e tente novamente.";
+            console.error("Falha ao consultar os metadados do anime.", error);
+        } finally {
+            if (generation === metadataSearchGeneration) metadataSearchButton.disabled = false;
+        }
+    }
+
+    function formTitleValue() {
+        return dialog.querySelector('input[name="title"]').value.trim();
+    }
+
+    function applyAnimeMetadata(candidate) {
+        const form = dialog.querySelector("#addAnimeForm");
+        const title = candidate.title_english || candidate.title;
+        const year = candidate.year || candidate.aired?.prop?.from?.year;
+        const poster = getSecureWebUrl(
+            candidate.images?.webp?.large_image_url ||
+            candidate.images?.jpg?.large_image_url ||
+            candidate.images?.webp?.image_url ||
+            candidate.images?.jpg?.image_url ||
+            ""
+        );
+        if (title) form.elements.title.value = String(title).slice(0, 100);
+        if (Number.isInteger(year) && year >= 1900 && year <= 2200) form.elements.year.value = year;
+        const score = Number(candidate.score);
+        if (candidate.score !== null && candidate.score !== undefined && Number.isFinite(score) && score >= 0 && score <= 10) {
+            form.elements.score.value = score.toFixed(1);
+        }
+        if (poster) {
+            form.elements.image.value = poster;
+            if (!form.elements.banner.value || form.elements.banner.dataset.autoFilled === "true") {
+                form.elements.banner.value = poster;
+                form.elements.banner.dataset.autoFilled = "true";
+            }
+        }
+        if (candidate.synopsis) form.elements.synopsis.value = String(candidate.synopsis).trim();
+
+        const format = ["TV", "Movie", "OVA", "ONA", "Special"].includes(candidate.type)
+            ? candidate.type
+            : "Special";
+        form.elements.format.value = format;
+        const status = String(candidate.status || "").toLowerCase();
+        form.elements.status.value = status.includes("not yet") || status.includes("upcoming")
+            ? "upcoming"
+            : status.includes("currently airing")
+                ? "ongoing"
+                : "completed";
+        const rating = String(candidate.rating || "").split(" - ")[0];
+        form.elements.age_rating.value = rating.slice(0, 20);
+
+        const genreNames = [...new Set([
+            ...(candidate.genres || []),
+            ...(candidate.explicit_genres || []),
+            ...(candidate.themes || []),
+            ...(candidate.demographics || [])
+        ].map(genre => String(genre.name || "").trim()).filter(Boolean))];
+        const knownGenres = [...form.elements.genres.options].map(option => option.value);
+        [...form.elements.genres.options].forEach(option => {
+            option.selected = genreNames.includes(option.value);
+        });
+        form.elements.custom_genres.value = genreNames.filter(genre => !knownGenres.includes(genre)).join(", ");
+        metadataCandidates = [];
+        metadataResults.replaceChildren();
+        metadataResults.hidden = true;
+        metadataSearchStatus.textContent = "Dados do Jikan preenchidos. Revise as informações e as imagens antes de salvar.";
+    }
+
+    metadataSearchButton.addEventListener("click", searchAnimeMetadata);
+    metadataResults.addEventListener("click", event => {
+        const resultButton = event.target.closest("[data-metadata-index]");
+        const candidate = metadataCandidates[Number(resultButton?.dataset.metadataIndex)];
+        if (candidate) applyAnimeMetadata(candidate);
+    });
+
+    dialog.querySelector('input[name="banner"]').addEventListener("input", event => {
+        delete event.currentTarget.dataset.autoFilled;
+    });
+
     addButton.addEventListener("click", () => {
+        metadataSearchGeneration += 1;
+        metadataSearchButton.disabled = false;
         const form = dialog.querySelector("#addAnimeForm");
         form.reset();
         delete form.dataset.animeId;
+        delete form.elements.banner.dataset.autoFilled;
         dialog.querySelector("#animeFormTitle").textContent = "Adicionar anime";
         dialog.querySelector(".form-message").textContent = "";
+        metadataSearchStatus.textContent = "Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.";
+        metadataResults.replaceChildren();
+        metadataResults.hidden = true;
         dialog.showModal();
     });
 
     async function editAnime(anime) {
+        metadataSearchGeneration += 1;
+        metadataSearchButton.disabled = false;
         const form = dialog.querySelector("#addAnimeForm");
         form.reset();
         form.dataset.animeId = anime.id;
@@ -412,6 +549,7 @@ function setupCatalogControls() {
         form.elements.age_rating.value = anime.age_rating || "";
         form.elements.image.value = anime.image_url || anime.image || "";
         form.elements.banner.value = anime.banner_url || anime.banner || "";
+        delete form.elements.banner.dataset.autoFilled;
         form.elements.synopsis.value = anime.synopsis || "";
         const knownGenres = [...form.elements.genres.options].map(option => option.value);
         const genres = Array.isArray(anime.genres) ? anime.genres : [];
@@ -421,6 +559,9 @@ function setupCatalogControls() {
         form.elements.custom_genres.value = genres.filter(genre => !knownGenres.includes(genre)).join(", ");
         dialog.querySelector("#animeFormTitle").textContent = "Editar anime";
         dialog.querySelector(".form-message").textContent = "";
+        metadataSearchStatus.textContent = "Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.";
+        metadataResults.replaceChildren();
+        metadataResults.hidden = true;
         dialog.showModal();
     }
 
@@ -492,6 +633,16 @@ const episodeDialog = createDialog("form-modal", `
     <form class="anime-form" id="addEpisodeForm">
         <span class="section-kicker">Somente administrador</span>
         <h2 id="episodeFormTitle">Adicionar episodio</h2>
+        <details class="bulk-import-panel" id="bulkImportPanel">
+            <summary>Importar vários episódios por arquivo</summary>
+            <p class="field-hint">CSV com temporada, episódio, título, URL e fonte; ou JSON com uma lista de episódios. Até 500 por importação.</p>
+            <button class="secondary-button" id="downloadEpisodeTemplate" type="button">Baixar modelo CSV</button>
+            <label>Arquivo CSV ou JSON
+                <input id="bulkEpisodesFile" type="file" accept=".csv,.json,text/csv,application/json">
+            </label>
+            <p class="bulk-import-status" id="bulkImportStatus" role="status" aria-live="polite"></p>
+            <button class="secondary-button" id="bulkImportButton" type="button" disabled>Importar episódios</button>
+        </details>
         <div class="form-row two-column">
             <label>Temporada
                 <span class="number-input">
@@ -525,6 +676,7 @@ const episodeDialog = createDialog("form-modal", `
         <label>Link do video
             <input name="video_url" type="url" required placeholder="https://exemplo.com/episodio-1.mp4">
         </label>
+        <p class="field-hint link-status" id="episodeLinkStatus" aria-live="polite">Cole um link HTTPS para verificar o formato e sugerir a fonte.</p>
         <p class="field-hint">Use links HTTPS. No Drive, permita acesso a quem tiver o link. Incorporados aceitam links do YouTube ou Vimeo. Disponibilize apenas conteudo autorizado.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar episodio</button>
@@ -1242,6 +1394,15 @@ async function addEpisode(anime, episode = null) {
     episodeDialog.querySelector(".form-message").textContent = "";
     form.reset();
     form.dataset.animeId = anime.id;
+    document.querySelector("#bulkEpisodesFile").value = "";
+    document.querySelector("#bulkImportStatus").textContent = "";
+    document.querySelector("#bulkImportButton").textContent = "Importar episódios";
+    document.querySelector("#bulkImportButton").disabled = true;
+    const bulkImportPanel = document.querySelector("#bulkImportPanel");
+    bulkImportPanel.hidden = Boolean(episode);
+    bulkImportPanel.open = false;
+    preparedBulkEpisodes = [];
+    bulkImportAnimeId = String(anime.id);
     if (episode) {
         form.dataset.episodeId = episode.id;
         form.elements.season_number.value = episode.season_number || 1;
@@ -1256,6 +1417,7 @@ async function addEpisode(anime, episode = null) {
         form.elements.season_number.value = seasons.length ? Math.max(...seasons) : 1;
         episodeDialog.querySelector("#episodeFormTitle").textContent = "Adicionar episodio";
     }
+    updateEpisodeLinkStatus(false);
     episodeDialog.showModal();
 }
 
@@ -1298,6 +1460,293 @@ function safeEmbedUrl(value) {
 
     return null;
 }
+
+function detectEpisodeProvider(value) {
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+    if (url.hostname === "drive.google.com") return "google_drive";
+    if (["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com", "vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) {
+        return "embed";
+    }
+    if (/\.(mp4|webm)$/i.test(url.pathname)) return "direct";
+    return null;
+}
+
+function normalizedEpisodeVideoUrl(value, provider) {
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) return null;
+    if (provider === "google_drive") return googleDrivePreviewUrl(secureUrl) ? secureUrl : null;
+    if (provider === "embed") return safeEmbedUrl(secureUrl);
+    if (provider === "direct") return secureUrl;
+    return null;
+}
+
+function updateEpisodeLinkStatus(allowDetection) {
+    const input = episodeDialog.querySelector('input[name="video_url"]');
+    const providerSelect = episodeDialog.querySelector('select[name="provider"]');
+    const status = document.querySelector("#episodeLinkStatus");
+    const value = input.value.trim();
+    if (!value) {
+        status.textContent = "Cole um link HTTPS para verificar o formato e sugerir a fonte.";
+        status.dataset.kind = "";
+        return;
+    }
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) {
+        status.textContent = "Link inválido: use HTTPS e não inclua usuário ou senha na URL.";
+        status.dataset.kind = "error";
+        return;
+    }
+    const detectedProvider = detectEpisodeProvider(secureUrl);
+    if (allowDetection && detectedProvider) providerSelect.value = detectedProvider;
+    const provider = providerSelect.value;
+    if (!normalizedEpisodeVideoUrl(secureUrl, provider)) {
+        status.textContent = provider === "google_drive"
+            ? "Esse link não parece ser um arquivo compartilhável válido do Google Drive."
+            : provider === "embed"
+                ? "Incorporação disponível apenas para vídeos válidos do YouTube ou Vimeo."
+                : "A URL é HTTPS, mas a fonte direta deve servir vídeo MP4 ou WebM.";
+        status.dataset.kind = "error";
+        return;
+    }
+    status.dataset.kind = "success";
+    if (provider === "google_drive") {
+        status.textContent = "Google Drive reconhecido. Confirme que o arquivo permite acesso a quem tem o link.";
+    } else if (provider === "embed") {
+        status.textContent = "YouTube/Vimeo reconhecido e link de incorporação válido.";
+    } else if (!/\.(mp4|webm)$/i.test(new URL(secureUrl).pathname)) {
+        status.dataset.kind = "warning";
+        status.textContent = "URL HTTPS válida. Confirme que o servidor entrega vídeo MP4/WebM e permite reprodução.";
+    } else {
+        status.textContent = "Link HTTPS de vídeo MP4/WebM reconhecido.";
+    }
+}
+
+function normalizeImportHeader(value) {
+    return String(value || "")
+        .trim()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+}
+
+function parseCsvRows(source) {
+    const text = String(source).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    const header = text.split("\n", 1)[0];
+    const commaCount = (header.match(/,/g) || []).length;
+    const semicolonCount = (header.match(/;/g) || []).length;
+    const delimiter = semicolonCount > commaCount ? ";" : ",";
+    const rows = [];
+    let fields = [];
+    let field = "";
+    let quoted = false;
+
+    for (let index = 0; index < text.length; index += 1) {
+        const character = text[index];
+        if (character === '"') {
+            if (quoted && text[index + 1] === '"') {
+                field += '"';
+                index += 1;
+            } else if (quoted) {
+                quoted = false;
+            } else if (!field) {
+                quoted = true;
+            } else {
+                field += character;
+            }
+        } else if (character === delimiter && !quoted) {
+            fields.push(field.trim());
+            field = "";
+        } else if (character === "\n" && !quoted) {
+            fields.push(field.trim());
+            if (fields.some(value => value !== "")) rows.push(fields);
+            fields = [];
+            field = "";
+        } else {
+            field += character;
+        }
+    }
+    if (quoted) throw new Error("O CSV tem um campo de texto com aspas sem fechamento.");
+    fields.push(field.trim());
+    if (fields.some(value => value !== "")) rows.push(fields);
+    if (rows.length < 2) throw new Error("O CSV precisa ter uma linha de cabeçalho e pelo menos um episódio.");
+
+    const headers = rows[0].map(normalizeImportHeader);
+    if (headers.some(headerName => !headerName)) throw new Error("O cabeçalho CSV contém uma coluna sem nome.");
+    return rows.slice(1).map(row => Object.fromEntries(
+        headers.map((headerName, index) => [headerName, row[index] || ""])
+    ));
+}
+
+function readImportField(record, aliases) {
+    for (const alias of aliases) {
+        const value = record[normalizeImportHeader(alias)];
+        if (value !== undefined && String(value).trim() !== "") return String(value).trim();
+    }
+    return "";
+}
+
+function prepareBulkEpisodes(records, anime) {
+    if (!Array.isArray(records) || !records.length) throw new Error("O arquivo não contém episódios para importar.");
+    if (records.length > 500) throw new Error("Importe no máximo 500 episódios por vez.");
+    const existing = new Set(episodeList(anime).map(episode =>
+        `${Number(episode.season_number || 1)}:${Number(episode.episode_number)}`
+    ));
+    const seen = new Set();
+
+    return records.map((record, index) => {
+        const row = Object.fromEntries(Object.entries(record || {}).map(([key, value]) => [
+            normalizeImportHeader(key),
+            value == null ? "" : String(value).trim()
+        ]));
+        const rowLabel = `Registro ${index + 1}`;
+        const seasonNumber = Number(readImportField(row, ["season_number", "season", "temporada"]) || 1);
+        const episodeNumber = Number(readImportField(row, ["episode_number", "episode", "episodio", "numero_do_episodio"]));
+        const title = readImportField(row, ["title", "episode_title", "titulo", "titulo_do_episodio"]);
+        const rawUrl = readImportField(row, ["video_url", "url", "link", "video"]);
+        const providerValue = normalizeImportHeader(readImportField(row, ["provider", "source", "fonte", "provedor"]));
+
+        if (!Number.isInteger(seasonNumber) || seasonNumber < 1 || seasonNumber > 2147483647) {
+            throw new Error(`${rowLabel}: temporada deve ser um inteiro positivo.`);
+        }
+        if (!Number.isInteger(episodeNumber) || episodeNumber < 1 || episodeNumber > 2147483647) {
+            throw new Error(`${rowLabel}: informe um número de episódio inteiro e positivo.`);
+        }
+        if (title.length > 120) throw new Error(`${rowLabel}: o título pode ter no máximo 120 caracteres.`);
+        if (!rawUrl) throw new Error(`${rowLabel}: URL do vídeo não informada.`);
+
+        const providerAliases = {
+            direct: "direct",
+            video_direto: "direct",
+            google_drive: "google_drive",
+            drive: "google_drive",
+            embed: "embed",
+            youtube: "embed",
+            vimeo: "embed"
+        };
+        const provider = providerValue
+            ? providerAliases[providerValue]
+            : detectEpisodeProvider(rawUrl) || "direct";
+        if (!provider) throw new Error(`${rowLabel}: fonte "${providerValue}" não reconhecida.`);
+        const videoUrl = normalizedEpisodeVideoUrl(rawUrl, provider);
+        if (!videoUrl) {
+            throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS, Drive, YouTube ou Vimeo.`);
+        }
+
+        const key = `${seasonNumber}:${episodeNumber}`;
+        if (existing.has(key) || seen.has(key)) {
+            throw new Error(`${rowLabel}: episódio ${episodeNumber} da temporada ${seasonNumber} já existe ou está duplicado no arquivo.`);
+        }
+        seen.add(key);
+        return {
+            anime_id: anime.id,
+            season_number: seasonNumber,
+            episode_number: episodeNumber,
+            title,
+            video_url: videoUrl,
+            provider
+        };
+    });
+}
+
+let preparedBulkEpisodes = [];
+let bulkImportAnimeId = "";
+const bulkEpisodesFile = document.querySelector("#bulkEpisodesFile");
+const bulkImportStatus = document.querySelector("#bulkImportStatus");
+const bulkImportButton = document.querySelector("#bulkImportButton");
+
+document.querySelector("#downloadEpisodeTemplate").addEventListener("click", () => {
+    const csv = [
+        "season_number,episode_number,title,video_url,provider",
+        "1,1,Episodio 1,https://exemplo.com/episodio-1.mp4,direct"
+    ].join("\r\n");
+    const objectUrl = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const downloadLink = document.createElement("a");
+    downloadLink.href = objectUrl;
+    downloadLink.download = "reis-anime-episodios.csv";
+    document.body.append(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+});
+
+bulkEpisodesFile.addEventListener("change", async event => {
+    preparedBulkEpisodes = [];
+    bulkImportButton.disabled = true;
+    bulkImportStatus.textContent = "";
+    const file = event.currentTarget.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+        bulkImportStatus.textContent = "O arquivo é maior que o limite de 2 MB.";
+        return;
+    }
+
+    const animeId = episodeDialog.querySelector("#addEpisodeForm").dataset.animeId;
+    const anime = animes.find(item => String(item.id) === String(animeId));
+    if (!anime) {
+        bulkImportStatus.textContent = "Não foi possível identificar o anime atual. Feche e abra o cadastro novamente.";
+        return;
+    }
+    bulkImportStatus.textContent = "Lendo e validando o arquivo…";
+    try {
+        const content = await file.text();
+        if (episodeDialog.querySelector("#addEpisodeForm").dataset.animeId !== animeId) return;
+        let records;
+        if (/\.json$/i.test(file.name)) {
+            const parsed = JSON.parse(content.replace(/^\uFEFF/, ""));
+            records = Array.isArray(parsed) ? parsed : parsed.episodes;
+        } else {
+            records = parseCsvRows(content);
+        }
+        preparedBulkEpisodes = prepareBulkEpisodes(records, anime);
+        bulkImportAnimeId = String(animeId);
+        const episodeCount = preparedBulkEpisodes.length;
+        const episodeNoun = episodeCount === 1 ? "episódio" : "episódios";
+        const validationLabel = episodeCount === 1 ? "validado" : "validados";
+        bulkImportStatus.textContent = `${episodeCount} ${episodeNoun} ${validationLabel}. A importação será enviada como uma única operação.`;
+        bulkImportButton.textContent = `Importar ${episodeCount} ${episodeNoun}`;
+        bulkImportButton.disabled = false;
+    } catch (error) {
+        preparedBulkEpisodes = [];
+        bulkImportStatus.textContent = error.message || "Não foi possível validar o arquivo.";
+        console.error("Falha ao validar a importação de episódios.", error);
+    }
+});
+
+bulkImportButton.addEventListener("click", async () => {
+    const form = episodeDialog.querySelector("#addEpisodeForm");
+    const animeId = String(form.dataset.animeId || "");
+    if (!isAdmin || !supabaseClient || !preparedBulkEpisodes.length || animeId !== bulkImportAnimeId) {
+        bulkImportStatus.textContent = "Importação indisponível. Reabra o cadastro do anime e selecione um arquivo válido.";
+        return;
+    }
+
+    bulkImportButton.disabled = true;
+    bulkImportStatus.textContent = "Importando episódios…";
+    try {
+        const { error } = await supabaseClient.from("anime_episodes").insert(preparedBulkEpisodes);
+        if (error) throw error;
+    } catch (error) {
+        bulkImportButton.disabled = false;
+        bulkImportStatus.textContent = "A importação falhou. Nenhum episódio foi salvo; confira duplicatas, permissões e conexão.";
+        console.error("Falha ao importar episódios em lote.", error);
+        return;
+    }
+
+    preparedBulkEpisodes = [];
+    bulkEpisodesFile.value = "";
+    bulkImportStatus.textContent = "Episódios importados com sucesso.";
+    episodeDialog.close();
+    await loadCatalog();
+    const updatedAnime = animes.find(item => String(item.id) === animeId);
+    if (updatedAnime) openAnimeModal(updatedAnime);
+});
+
+episodeDialog.querySelector('input[name="video_url"]').addEventListener("input", () => updateEpisodeLinkStatus(true));
+episodeDialog.querySelector('select[name="provider"]').addEventListener("change", () => updateEpisodeLinkStatus(false));
 
 episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async event => {
     event.preventDefault();
