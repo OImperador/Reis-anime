@@ -2,24 +2,29 @@
 with checks as (
     select
         'Catalog tables and row-level security' as check_name,
-        count(*) = 5 as passed,
-        'Expected five public tables with RLS enabled.' as details
+        count(*) = 7 as passed,
+        'Expected seven public tables with RLS enabled.' as details
     from pg_class as relation
     join pg_namespace as nsp on nsp.oid = relation.relnamespace
     where nsp.nspname = 'public'
-      and relation.relname in ('site_admins', 'animes', 'anime_episodes', 'profiles', 'watch_history')
+      and relation.relname in (
+          'site_admins', 'animes', 'anime_episodes', 'profiles', 'watch_history',
+          'user_favorites', 'anime_change_log'
+      )
       and relation.relrowsecurity
 
     union all
 
     select
-        'Season and provider fields' as check_name,
-        count(*) = 2 as passed,
-        'anime_episodes should include season_number and provider.' as details
+        'Publishing and playback progress fields' as check_name,
+        count(*) = 5 as passed,
+        'Animes and episodes should have publication status; watch_history should store position, duration, and completion.' as details
     from information_schema.columns
     where table_schema = 'public'
-      and table_name = 'anime_episodes'
-      and column_name in ('season_number', 'provider')
+      and (
+          (table_name in ('animes', 'anime_episodes') and column_name = 'publication_status')
+          or (table_name = 'watch_history' and column_name in ('position_seconds', 'duration_seconds', 'completed'))
+      )
 
     union all
 
@@ -27,8 +32,9 @@ with checks as (
         'Admin and history functions' as check_name,
         to_regprocedure('public.is_site_admin()') is not null
             and to_regprocedure('public.record_episode_view(uuid)') is not null
+            and to_regprocedure('public.record_episode_progress(uuid,numeric,numeric)') is not null
             and to_regprocedure('public.get_my_watched_anime_count()') is not null as passed,
-        'Expected admin verification and watch-history RPCs.' as details
+        'Expected admin verification, watch-history, and playback-progress RPCs.' as details
 
     union all
 
@@ -41,17 +47,19 @@ with checks as (
 
     select
         'Catalog access policies' as check_name,
-        count(*) = 8 as passed,
-        'Expected public-read and admin-write policies for both catalog tables.' as details
+        count(*) = 10 as passed,
+        'Expected published-read, admin-read, and admin-write policies for both catalog tables.' as details
     from pg_policies
     where schemaname = 'public'
       and tablename in ('animes', 'anime_episodes')
       and policyname in (
-          'Public can read animes',
+          'Public can read published animes',
+          'Admins can read all animes',
           'Admins can insert animes',
           'Admins can update animes',
           'Admins can delete animes',
-          'Public can read episodes',
+          'Public can read published episodes',
+          'Admins can read all episodes',
           'Admins can insert episodes',
           'Admins can update episodes',
           'Admins can delete episodes'
@@ -71,6 +79,52 @@ with checks as (
           'Users can update their own profile',
           'Users can read their own watch history'
       )
+
+    union all
+
+    select
+        'Favorite and audit access policies' as check_name,
+        count(*) = 4 as passed,
+        'Favorites must be user-scoped and the change log administrator-only.' as details
+    from pg_policies
+    where schemaname = 'public'
+      and policyname in (
+          'Users can read their own favorites',
+          'Users can add their own favorites',
+          'Users can remove their own favorites',
+          'Admins can read anime change log'
+      )
+
+    union all
+
+    select
+        'Anime and episode audit triggers' as check_name,
+        count(*) = 2 as passed,
+        'Both catalog tables should write changes to the admin audit log.' as details
+    from pg_trigger
+    where not tgisinternal
+      and tgname in ('animes_change_log', 'anime_episodes_change_log')
+
+    union all
+
+    select
+        'Audit log schema and write restrictions' as check_name,
+        (
+            select count(*) = 8
+            from information_schema.columns
+            where table_schema = 'public'
+              and table_name = 'anime_change_log'
+              and column_name in (
+                  'actor_user_id', 'anime_id', 'entity_type', 'entity_id',
+                  'operation', 'old_data', 'new_data', 'created_at'
+              )
+        )
+        and not has_table_privilege('anon', 'public.anime_change_log', 'SELECT')
+        and not has_table_privilege('authenticated', 'public.anime_change_log', 'INSERT')
+        and not has_table_privilege('authenticated', 'public.anime_change_log', 'UPDATE')
+        and not has_table_privilege('authenticated', 'public.anime_change_log', 'DELETE')
+        and not has_table_privilege('anon', 'public.user_favorites', 'SELECT') as passed,
+        'Audit snapshots are complete, readable only through admin RLS, and not directly writable by users.' as details
 
     union all
 
