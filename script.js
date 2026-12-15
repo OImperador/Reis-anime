@@ -13,6 +13,8 @@ const hasSupabaseConfig = Boolean(
 let supabaseClient = null;
 let animes = [];
 let isAdmin = false;
+let currentUser = null;
+let accountDialog = null;
 let activeGenre = "Todos";
 let searchTerm = "";
 let favoritesOnly = false;
@@ -30,7 +32,8 @@ function readStorage(key, fallback) {
     }
 }
 
-let favorites = new Set(readStorage(FAVORITES_KEY, []));
+const savedFavorites = readStorage(FAVORITES_KEY, []);
+let favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites : []);
 
 const elements = {
     grid: document.querySelector("#animeGrid"),
@@ -83,15 +86,15 @@ function setupAdminAccess() {
     accessButton.className = "admin-access-button";
     accessButton.type = "button";
     accessButton.textContent = "Entrar";
-    accessButton.setAttribute("aria-label", "Entrar como administrador");
+    accessButton.setAttribute("aria-label", "Entrar ou criar conta");
     navActions.insertBefore(accessButton, navActions.querySelector(".avatar"));
 
     const loginDialog = createDialog("form-modal login-modal", `
         <button class="modal-close" type="button" aria-label="Fechar login">×</button>
-        <form class="anime-form" id="adminLoginForm">
-            <span class="section-kicker">Acesso restrito</span>
-            <h2>Administração</h2>
-            <p class="form-intro">Entre com a conta autorizada no Supabase.</p>
+        <form class="anime-form" id="accountForm">
+            <span class="section-kicker">Reis Anime</span>
+            <h2>Minha conta</h2>
+            <p class="form-intro">Entre ou crie uma conta para continuar.</p>
             <label>E-mail
                 <input name="email" type="email" autocomplete="username" required>
             </label>
@@ -99,9 +102,13 @@ function setupAdminAccess() {
                 <input name="password" type="password" autocomplete="current-password" required>
             </label>
             <p class="form-message" aria-live="polite"></p>
-            <button class="primary-button" type="submit">Entrar</button>
+            <div class="account-actions">
+                <button class="primary-button" type="submit" name="action" value="login">Entrar</button>
+                <button class="secondary-button" type="submit" name="action" value="signup">Criar conta</button>
+            </div>
         </form>
     `);
+    accountDialog = loginDialog;
 
     accessButton.addEventListener("click", async () => {
         if (!hasSupabaseConfig || !supabaseClient) {
@@ -109,10 +116,10 @@ function setupAdminAccess() {
             document.querySelector("#catalogo").scrollIntoView();
             return;
         }
-        if (isAdmin) {
+        if (currentUser) {
             const { error } = await supabaseClient.auth.signOut();
             if (error) {
-                console.error("Falha ao encerrar sessao administrativa.", error);
+                console.error("Falha ao encerrar sessao.", error);
                 setStatus("Nao foi possivel encerrar a sessao.", "error");
                 return;
             }
@@ -122,32 +129,41 @@ function setupAdminAccess() {
         loginDialog.showModal();
     });
 
-    loginDialog.querySelector("#adminLoginForm").addEventListener("submit", async event => {
+    loginDialog.querySelector("#accountForm").addEventListener("submit", async event => {
         event.preventDefault();
         const form = event.currentTarget;
         if (!form.reportValidity()) return;
         const message = loginDialog.querySelector(".form-message");
         const formData = new FormData(form);
-        const { data, error } = await supabaseClient.auth.signInWithPassword({
+        const credentials = {
             email: String(formData.get("email")).trim(),
             password: String(formData.get("password"))
-        });
+        };
 
+        if (event.submitter?.value === "signup") {
+            const { data, error } = await supabaseClient.auth.signUp(credentials);
+            if (error) {
+                message.textContent = "Nao foi possivel criar a conta. Confira os dados e tente novamente.";
+                console.error("Falha ao criar conta.", error);
+                return;
+            }
+            if (data.session) {
+                await checkAdmin(data.session);
+                loginDialog.close();
+                form.reset();
+            } else {
+                message.textContent = "Cadastro recebido. Confirme seu e-mail para ativar a conta e depois entre.";
+            }
+            return;
+        }
+
+        const { data, error } = await supabaseClient.auth.signInWithPassword(credentials);
         if (error) {
-            message.textContent = "Login nao autorizado. Confira o e-mail e a senha.";
-            console.error("Falha no login administrativo.", error);
+            message.textContent = "Nao foi possivel entrar. Confira o e-mail e a senha.";
+            console.error("Falha no login.", error);
             return;
         }
-
-        const allowed = await checkAdmin(data.session);
-        if (allowed !== true) {
-            const { error: signOutError } = await supabaseClient.auth.signOut();
-            if (signOutError) console.error("Falha ao encerrar sessao sem permissao.", signOutError);
-            message.textContent = allowed === null
-                ? "Nao foi possivel validar a permissao. Confira se a configuracao SQL foi executada."
-                : "Esta conta nao tem permissao de administrador.";
-            return;
-        }
+        await checkAdmin(data.session);
         loginDialog.close();
         form.reset();
     });
@@ -156,6 +172,16 @@ function setupAdminAccess() {
 }
 
 const adminAccessButton = setupAdminAccess();
+
+function requestAccount(message) {
+    if (!supabaseClient) {
+        setStatus("Configure o Supabase para entrar ou criar uma conta.", "error");
+        document.querySelector("#catalogo").scrollIntoView();
+        return;
+    }
+    accountDialog.querySelector(".form-message").textContent = message;
+    accountDialog.showModal();
+}
 
 function setupCatalogControls() {
     const heading = document.querySelector("#catalogo .section-heading");
@@ -320,12 +346,23 @@ function episodeList(anime) {
 }
 
 function updateAdminControls() {
-    adminAccessButton.textContent = isAdmin ? "Sair" : "Entrar";
-    adminAccessButton.setAttribute("aria-label", isAdmin ? "Sair da administracao" : "Entrar como administrador");
+    adminAccessButton.textContent = !currentUser ? "Entrar" : isAdmin ? "Admin · Sair" : "Sair";
+    adminAccessButton.setAttribute(
+        "aria-label",
+        !currentUser ? "Entrar ou criar conta" : isAdmin ? "Administrador conectado; sair" : "Sair da conta"
+    );
     addAnimeButton.hidden = !isAdmin;
 }
 
 async function checkAdmin(session) {
+    const previousUserId = currentUser?.id || null;
+    currentUser = session?.user || null;
+    if (previousUserId !== (currentUser?.id || null)) {
+        const key = currentUser ? `${FAVORITES_KEY}:${currentUser.id}` : FAVORITES_KEY;
+        const userFavorites = readStorage(key, []);
+        favorites = new Set(Array.isArray(userFavorites) ? userFavorites : []);
+        updateFavoriteCount();
+    }
     if (!session || !supabaseClient) {
         isAdmin = false;
         updateAdminControls();
@@ -378,7 +415,10 @@ async function loadCatalog() {
     renderAnimes();
     renderRanking();
     setHero(animes[0] || null);
-    setStatus(isAdmin ? "Sessao administrativa ativa." : "", isAdmin ? "success" : "");
+    setStatus(
+        isAdmin ? "Sessao administrativa ativa." : currentUser ? "Conta conectada." : "",
+        isAdmin ? "success" : ""
+    );
 }
 
 function isFavorite(id) {
@@ -390,10 +430,14 @@ function updateFavoriteCount() {
 }
 
 function toggleFavorite(id) {
+    if (!currentUser) {
+        requestAccount("Entre ou crie uma conta para salvar seus favoritos.");
+        return;
+    }
     const key = String(id);
     favorites.has(key) ? favorites.delete(key) : favorites.add(key);
     try {
-        localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favorites]));
+        localStorage.setItem(`${FAVORITES_KEY}:${currentUser.id}`, JSON.stringify([...favorites]));
     } catch (error) {
         console.error("Nao foi possivel salvar os favoritos.", error);
     }
@@ -570,7 +614,7 @@ async function removeEpisode(episodeId) {
 }
 
 function savedProgressKey(episode) {
-    return `${PROGRESS_KEY}:${episode.id}`;
+    return `${PROGRESS_KEY}:${currentUser?.id || "guest"}:${episode.id}`;
 }
 
 function syncPlayerNavigation() {
@@ -710,6 +754,10 @@ document.querySelector("#themeToggle").addEventListener("click", () => {
 });
 
 document.querySelector("#favoritesButton").addEventListener("click", () => {
+    if (!currentUser) {
+        requestAccount("Entre ou crie uma conta para ver seus favoritos.");
+        return;
+    }
     searchTerm = "";
     elements.search.value = "";
     activeGenre = "Todos";
