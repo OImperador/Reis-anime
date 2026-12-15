@@ -479,6 +479,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .backend-status.error { border-color: var(--accent); color: var(--text); }
 .episode-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 20px; }
 .episode-heading h3 { margin: 0; font-family: "Oswald", sans-serif; font-size: 21px; text-transform: uppercase; }
+.season-group { margin-top: 14px; }
+.season-group h4 { margin: 0 0 8px; color: var(--accent); font-family: "Oswald", sans-serif; font-size: 17px; }
+.anime-genres { display: flex; flex-wrap: wrap; gap: 6px; }
+.anime-genres span { border: 1px solid var(--line); border-radius: 12px; padding: 3px 8px; font-size: 11px; }
 .small-action {
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -519,6 +523,17 @@ button, a { -webkit-tap-highlight-color: transparent; }
     font-size: 20px;
     cursor: pointer;
 }
+.episode-edit {
+    height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+.episode-edit:hover { border-color: var(--accent); color: var(--text); }
 .danger-button {
     border: 1px solid rgba(255,61,110,.55);
     border-radius: 7px;
@@ -534,6 +549,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .player-heading h2 { margin: 5px 0; font-family: "Oswald", sans-serif; font-size: 27px; text-transform: uppercase; }
 .player-heading p { margin: 0; color: var(--muted); font-size: 14px; }
 .player-modal video { width: 100%; max-height: 68vh; aspect-ratio: 16 / 9; border-radius: 9px; background: #000; object-fit: contain; }
+.player-modal iframe { width: 100%; height: min(68vh, 620px); min-height: 280px; border: 0; border-radius: 9px; background: #000; }
+.player-modal iframe[hidden], .player-modal video[hidden] { display: none; }
 .player-message { min-height: 18px; margin: 0; color: var(--accent); font-size: 13px; }
 .player-toolbar { display: flex; flex-wrap: wrap; gap: 14px; }
 .player-select-label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
@@ -582,7 +599,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .anime-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
     .ranking-list { grid-template-columns: 1fr; }
     .modal-banner { height: 180px; }
-    .modal-info { grid-template-columns: 110px 1fr; padding: 0 18px 22px; }
+    .modal-info { grid-template-columns: 1fr; padding: 0 18px 22px; }
     .modal-info img { width: 110px; }
     .form-modal { padding: 25px 18px 20px; }
     .anime-form .form-row { grid-template-columns: 1fr; }
