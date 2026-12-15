@@ -100,3 +100,24 @@ create policy "Admins can delete episodes"
     on public.anime_episodes for delete
     to authenticated
     using (public.is_site_admin());
+
+-- PASSO FINAL: substitua o valor entre aspas no WHERE pelo e-mail criado em Authentication > Users.
+-- Execute o arquivo completo no SQL Editor depois de substituir o valor.
+do $$
+declare
+    admin_user_id uuid;
+begin
+    select id
+    into admin_user_id
+    from auth.users
+    where lower(email) = lower('SEU_EMAIL');
+
+    if admin_user_id is null then
+        raise exception 'Conta administradora nao encontrada. Crie o usuario no Supabase e confira o e-mail no SQL.';
+    end if;
+
+    insert into public.site_admins (user_id)
+    values (admin_user_id)
+    on conflict (user_id) do nothing;
+end;
+$$;
