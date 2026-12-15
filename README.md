@@ -17,4 +17,6 @@ Visitantes podem navegar pelo catalogo sem conta. Usuarios podem se cadastrar e 
 
 Pelo botao **Entrar**, qualquer pessoa pode criar uma conta ou acessar uma existente. A conta autorizada no SQL recebe as opcoes de administrador; as demais contas podem usar os recursos normais do site.
 
+Se esquecer a senha, use **Esqueci minha senha** no formulario de login. O link de recuperacao enviado por e-mail retorna ao site para definir uma nova senha. Mantenha a URL publicada na lista de redirecionamentos permitidos em **Authentication > URL Configuration**.
+
 O player aceita links HTTP/HTTPS diretos para MP4 ou WebM. O servidor dos videos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo no navegador, selecao de episodio e avancao automatica para o proximo.
