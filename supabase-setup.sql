@@ -278,7 +278,7 @@ begin
     select id
     into admin_user_id
     from auth.users
-    where lower(email) = lower('andrereisaraujo85@gmail.com');
+    where lower(email) = lower('SEU_EMAIL');
 
     if admin_user_id is null then
         raise exception 'Conta administradora nao encontrada. Crie o usuario no Supabase e confira o e-mail no SQL.';
