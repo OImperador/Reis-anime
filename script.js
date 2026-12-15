@@ -78,7 +78,7 @@ function setStatus(message, kind) {
     status.hidden = !message;
 }
 
-function createDialog(className, content, closeOnBackdrop = true) {
+function createDialog(className, content, closeOnBackdrop = false) {
     const dialog = document.createElement("dialog");
     dialog.className = `anime-modal ${className}`;
     dialog.innerHTML = content;
@@ -343,7 +343,7 @@ function setupCatalogControls() {
                 <input name="banner" type="url" placeholder="https://exemplo.com/destaque.jpg">
             </label>
             <label>Sinopse
-                <textarea name="synopsis" maxlength="600" rows="3"></textarea>
+                <textarea name="synopsis" rows="3"></textarea>
             </label>
             <p class="form-message" aria-live="polite"></p>
             <button class="primary-button" type="submit">Salvar anime</button>
@@ -1005,7 +1005,6 @@ elements.ranking.addEventListener("click", event => {
 
 document.querySelector("#modalClose").addEventListener("click", () => elements.modal.close());
 elements.modal.addEventListener("click", async event => {
-    if (event.target === elements.modal) elements.modal.close();
     const playButton = event.target.closest("[data-play-episode]");
     if (playButton) {
         activeAnime = animes.find(anime => anime.id === activeAnime.id);
