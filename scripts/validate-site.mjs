@@ -3,9 +3,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const [indexHtml, configSource] = await Promise.all([
+const [indexHtml, configSource, scriptSource, styleSource, setupSql, checkSql] = await Promise.all([
     readFile(join(root, "index.html"), "utf8"),
-    readFile(join(root, "supabase-config.js"), "utf8")
+    readFile(join(root, "supabase-config.js"), "utf8"),
+    readFile(join(root, "script.js"), "utf8"),
+    readFile(join(root, "style.css"), "utf8"),
+    readFile(join(root, "supabase-setup.sql"), "utf8"),
+    readFile(join(root, "supabase-check.sql"), "utf8")
 ]);
 const issues = [];
 
@@ -57,6 +61,50 @@ if (!projectUrl || !publicKey || /SEU-PROJETO|SUA_CHAVE/i.test(`${projectUrl} ${
 
 if (!indexHtml.includes("https://api.jikan.moe")) {
     issues.push("The Jikan metadata API must be allowed by connect-src in index.html.");
+}
+
+const requiredDatabaseFeatures = [
+    "create table if not exists public.user_favorites",
+    "create table if not exists public.anime_change_log",
+    "alter table public.user_favorites enable row level security",
+    "create policy \"public can read published animes\"",
+    "create policy \"admins can read all animes\"",
+    "create policy \"users can read their own favorites\"",
+    "create policy \"admins can read anime change log\"",
+    "create trigger animes_change_log",
+    "create trigger anime_episodes_change_log",
+    "create or replace function public.record_episode_progress",
+    "where lower(email) = lower('seu_email')"
+];
+const setupSqlLower = setupSql.toLowerCase();
+for (const requirement of requiredDatabaseFeatures) {
+    if (!setupSqlLower.includes(requirement)) {
+        issues.push(`supabase-setup.sql is missing a required safety or feature check: ${requirement}.`);
+    }
+}
+
+const requiredFrontendFeatures = [
+    'from("user_favorites")',
+    'rpc("record_episode_progress"',
+    'id="continueSection"',
+    'id="animeAuditHistory"',
+    'data-publish-anime',
+    "admin-audit-button",
+    'class="skip-link"'
+];
+for (const requirement of requiredFrontendFeatures) {
+    if (!scriptSource.includes(requirement) && !indexHtml.includes(requirement)) {
+        issues.push(`The site is missing a required user feature or accessibility control: ${requirement}.`);
+    }
+}
+if (!styleSource.includes(":focus-visible") || !styleSource.includes("prefers-reduced-motion") ||
+    !styleSource.includes("[hidden] { display: none !important; }")) {
+    issues.push("style.css must retain keyboard focus, reduced-motion support, and semantic hidden states.");
+}
+if (!checkSql.includes("'Favorite and audit access policies'") ||
+    !checkSql.includes("'Anime and episode audit triggers'") ||
+    !checkSql.includes("'Audit log schema and write restrictions'")) {
+    issues.push("supabase-check.sql must verify favorites access and admin audit triggers.");
 }
 
 if (issues.length) {
