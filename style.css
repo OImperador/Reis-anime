@@ -437,6 +437,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .anime-form { display: grid; gap: 14px; }
 .anime-form h2 { margin: -8px 0 2px; font-family: "Oswald", sans-serif; font-size: 32px; text-transform: uppercase; }
 .form-intro { margin: 0; color: var(--muted); font-size: 13px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.account-actions .secondary-button { height: 48px; }
 .anime-form label { display: grid; gap: 7px; color: var(--text); font-size: 13px; font-weight: 600; }
 .anime-form input, .anime-form select, .anime-form textarea {
     width: 100%;
