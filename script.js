@@ -455,7 +455,15 @@ function setupCatalogControls() {
             metadataSearchStatus.textContent = "Escolha a correspondência correta para preencher os campos.";
         } catch (error) {
             if (generation !== metadataSearchGeneration) return;
-            metadataSearchStatus.textContent = error.message || "Não foi possível consultar os dados. Confira a conexão e tente novamente.";
+            const errorMessage = error instanceof Error ? error.message : "";
+            const isNetworkError = error instanceof TypeError && /fetch|network|load failed/i.test(errorMessage);
+            const isKnownApiError = errorMessage.startsWith("Limite de buscas") ||
+                errorMessage.startsWith("O catálogo de dados respondeu");
+            metadataSearchStatus.textContent = isNetworkError
+                ? "Não foi possível conectar ao catálogo Jikan. Verifique sua conexão e tente novamente mais tarde; você pode preencher os dados manualmente."
+                : isKnownApiError
+                    ? errorMessage
+                    : "Não foi possível concluir a busca automática. Tente novamente ou preencha as informações manualmente.";
             console.error("Falha ao consultar os metadados do anime.", error);
         } finally {
             if (generation === metadataSearchGeneration) metadataSearchButton.disabled = false;
