@@ -477,8 +477,65 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .profile-tab.active { border-color: var(--accent); background: rgba(255, 61, 110, .12); color: var(--text); }
 .profile-panel[hidden] { display: none; }
-.profile-form { display: grid; gap: 16px; }
-.profile-avatar-row { display: flex; align-items: center; gap: 16px; }
+.profile-form { display: grid; gap: 18px; }
+.profile-form label {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+.profile-form input {
+    width: 100%;
+    min-height: 46px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 11px 13px;
+    outline: none;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.profile-form input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 61, 110, .14);
+}
+.profile-form input[type="file"] {
+    min-height: 48px;
+    border-style: dashed;
+    padding: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+.profile-form input[type="file"]::file-selector-button {
+    min-height: 34px;
+    margin-right: 10px;
+    border: 0;
+    border-radius: 6px;
+    padding: 0 12px;
+    background: rgba(255, 61, 110, .14);
+    color: var(--accent);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.profile-form input[type="file"]::file-selector-button:hover {
+    background: var(--accent);
+    color: #fff;
+}
+.profile-avatar-row {
+    display: grid;
+    grid-template-columns: 82px minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--surface-2), var(--surface));
+}
 .profile-avatar-preview {
     width: 82px;
     height: 82px;
@@ -492,11 +549,22 @@ button, a { -webkit-tap-highlight-color: transparent; }
     color: var(--text);
     font-size: 30px;
     font-weight: 700;
+    box-shadow: 0 0 0 4px rgba(255, 61, 110, .08);
 }
 .profile-avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.profile-progress {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 13px 15px;
+    background: var(--surface-2);
+}
 .profile-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 15px; }
-.profile-rank-badge { border: 1px solid var(--line); border-radius: 12px; padding: 3px 8px; color: var(--muted); font-size: 10px; font-weight: 600; }
+.profile-rank-badge { border: 1px solid rgba(255, 61, 110, .3); border-radius: 12px; padding: 3px 9px; background: rgba(255, 61, 110, .09); color: var(--accent); font-size: 10px; font-weight: 700; }
 .profile-stats { margin: 0; color: var(--muted); font-size: 12px; }
+.profile-stats strong { color: var(--text); }
+.profile-message:empty { display: none; }
+.profile-form > .primary-button { width: 100%; min-height: 50px; border-radius: 9px; box-shadow: 0 8px 22px rgba(255, 61, 110, .16); }
+.profile-form > .primary-button:hover { filter: brightness(1.08); }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; }
 .profile-favorite-card { position: relative; min-width: 0; }
 .profile-favorite-open { display: block; width: 100%; border: 0; padding: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
@@ -790,6 +858,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .profile-history-item { grid-template-columns: 42px 1fr; }
     .profile-history-item img { width: 42px; height: 56px; }
     .profile-history-item time { grid-column: 2; }
+    .profile-avatar-row { grid-template-columns: 62px minmax(0, 1fr); gap: 12px; padding: 12px; }
+    .profile-avatar-preview { width: 62px; height: 62px; font-size: 24px; }
+    .profile-form { gap: 14px; }
     .anime-form .form-row { grid-template-columns: 1fr; }
     .anime-form .form-row.two-column { grid-template-columns: 1fr; }
     .player-modal { padding: 24px 14px 16px; }
