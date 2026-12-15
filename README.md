@@ -1,6 +1,6 @@
 # Reis Anime
 
-Catalogo publico com contas de usuario, cadastro administrativo protegido por Supabase e player de episodios MP4/WebM.
+Catalogo publico com contas de usuario, cadastro administrativo protegido por Supabase e player de episodios MP4/WebM, Google Drive e links incorporados.
 
 ## Configuracao do Supabase
 
@@ -11,7 +11,9 @@ Catalogo publico com contas de usuario, cadastro administrativo protegido por Su
 5. Copie a **Project URL** e a chave **anon/public** das configuracoes da API do Supabase para `supabase-config.js`.
 6. Publique os arquivos como um site estatico. Cadastre a URL publicada e a URL local de desenvolvimento em **Authentication > URL Configuration** no Supabase.
 
-Visitantes podem navegar pelo catalogo sem conta. Usuarios podem se cadastrar e entrar; somente a conta registrada em `site_admins` pode adicionar/remover animes e episodios. Essa permissao e aplicada pelas politicas RLS do banco e nao pode ser obtida pelo formulario de cadastro. Nunca coloque a chave `service_role` no navegador.
+Visitantes podem navegar pelo catalogo sem conta. Usuarios podem se cadastrar e entrar; somente a conta registrada em `site_admins` pode adicionar, editar e remover animes e episodios. Essa permissao e aplicada pelas politicas RLS do banco e nao pode ser obtida pelo formulario de cadastro. Nunca coloque a chave `service_role` no navegador.
+
+Se o banco ja estava configurado, execute novamente o arquivo `supabase-setup.sql` no SQL Editor para adicionar os campos de formato, status, classificacao indicativa, temporadas e provedores de video. A migracao preserva os animes e episodios existentes, atribuindo os episodios antigos a temporada 1.
 
 ## Cadastro e reproducao
 
@@ -19,4 +21,6 @@ Pelo botao **Entrar**, qualquer pessoa pode criar uma conta ou acessar uma exist
 
 Se esquecer a senha, use **Esqueci minha senha** no formulario de login. O link de recuperacao enviado por e-mail retorna ao site para definir uma nova senha. Mantenha a URL publicada na lista de redirecionamentos permitidos em **Authentication > URL Configuration**.
 
-O player aceita links HTTP/HTTPS diretos para MP4 ou WebM. O servidor dos videos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo no navegador, selecao de episodio e avancao automatica para o proximo.
+No painel do anime, o administrador pode atualizar poster, imagem de destaque, titulo, sinopse, nota, ano, generos, formato, status e classificacao sem remover o anime. Cada anime pode reunir varias temporadas; o numero da temporada e do episodio pode ser editado e o numero do episodio precisa ser unico dentro daquela temporada.
+
+Episodios aceitam video direto MP4/WebM, links compartilhaveis do Google Drive ou uma URL de incorporacao (iframe). Para o Drive, permita o acesso ao video para quem tiver o link; a reproducao incorporada tambem depende das regras de compartilhamento do provedor. O servidor de videos diretos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo no navegador, selecao de episodio e avancao automatica para o proximo nos videos diretos.
