@@ -1,5 +1,6 @@
 const FAVORITES_KEY = "reis-anime-favorites";
 const PROGRESS_KEY = "reis-anime-progress";
+const AVATAR_BUCKET = "reis-anime-avatars";
 const CONFIG = window.REIS_ANIME_CONFIG || {};
 const hasSupabaseConfig = Boolean(
     typeof CONFIG.supabaseUrl === "string" &&
@@ -18,10 +19,27 @@ let accountDialog = null;
 let passwordRecoveryDialog = null;
 let activeGenre = "Todos";
 let searchTerm = "";
-let favoritesOnly = false;
 let activeAnime = null;
 let activeEpisodeIndex = 0;
 let reopenAnimeAfterPlayer = false;
+let profile = null;
+let profileAvatarUrl = null;
+let avatarPreviewUrl = null;
+let watchHistory = [];
+let watchedAnimeCount = 0;
+let profileErrorMessage = "";
+let rankToastTimer = null;
+
+const RANKS = [
+    { name: "Membro", threshold: 0 },
+    { name: "Amador", threshold: 3 },
+    { name: "Semipro", threshold: 20 },
+    { name: "Profissa", threshold: 40 },
+    { name: "Lenda", threshold: 60 },
+    { name: "Quase Otaku", threshold: 80 },
+    { name: "Otakeiro", threshold: 100 },
+    { name: "Imperador animeiro", threshold: 500 }
+];
 
 function readStorage(key, fallback) {
     try {
@@ -106,7 +124,7 @@ function setupAdminAccess() {
     accessButton.type = "button";
     accessButton.textContent = "Entrar";
     accessButton.setAttribute("aria-label", "Entrar ou criar conta");
-    navActions.insertBefore(accessButton, navActions.querySelector(".avatar"));
+    navActions.insertBefore(accessButton, navActions.querySelector("#profileButton"));
 
     const loginDialog = createDialog("form-modal login-modal", `
         <button class="modal-close" type="button" aria-label="Fechar login">×</button>
@@ -452,7 +470,6 @@ function setupCatalogControls() {
         form.reset();
         delete form.dataset.animeId;
         dialog.close();
-        favoritesOnly = false;
         searchTerm = "";
         activeGenre = "Todos";
         elements.search.value = "";
@@ -546,6 +563,55 @@ const playerDialog = createDialog("player-modal", `
     </div>
 `);
 
+const profileDialog = createDialog("form-modal profile-modal", `
+    <button class="modal-close" type="button" aria-label="Fechar perfil">×</button>
+    <div class="profile-content">
+        <div>
+            <span class="section-kicker">Sua jornada</span>
+            <h2>Meu perfil</h2>
+        </div>
+        <div class="profile-tabs" role="tablist" aria-label="Seções do perfil">
+            <button class="profile-tab active" type="button" role="tab" aria-selected="true" data-profile-tab="account">Perfil</button>
+            <button class="profile-tab" type="button" role="tab" aria-selected="false" data-profile-tab="favorites">Favoritos</button>
+            <button class="profile-tab" type="button" role="tab" aria-selected="false" data-profile-tab="history">Histórico</button>
+        </div>
+        <section class="profile-panel" role="tabpanel" data-profile-panel="account">
+            <form class="profile-form" id="profileForm">
+                <div class="profile-avatar-row">
+                    <div class="profile-avatar-preview">
+                        <span id="profileAvatarLetter">M</span>
+                        <img id="profileAvatarPreview" alt="Prévia da foto do perfil" hidden>
+                    </div>
+                    <label>Foto do perfil
+                        <input id="profilePhoto" name="avatar" type="file" accept="image/jpeg,image/png,image/webp">
+                        <span class="field-hint">JPG, PNG ou WebP; até 3 MB. A foto fica privada na sua conta.</span>
+                    </label>
+                </div>
+                <label>Nome
+                    <input id="profileDisplayName" name="display_name" type="text" maxlength="40" autocomplete="nickname" required>
+                </label>
+                <div>
+                    <p class="profile-identity">
+                        <strong id="profileNameDisplay">Membro</strong>
+                        <span class="profile-rank-badge" id="profileRankBadge">Membro</span>
+                    </p>
+                    <p class="profile-stats">Você já iniciou <strong id="profileWatchedCount">0</strong> animes.</p>
+                </div>
+                <p class="profile-message" id="profileMessage" aria-live="polite"></p>
+                <button class="primary-button" type="submit">Salvar perfil</button>
+            </form>
+        </section>
+        <section class="profile-panel" role="tabpanel" data-profile-panel="favorites" hidden>
+            <div class="profile-grid" id="profileFavorites"></div>
+            <p class="field-hint" id="profileFavoritesEmpty" hidden>Nenhum favorito salvo ainda.</p>
+        </section>
+        <section class="profile-panel" role="tabpanel" data-profile-panel="history" hidden>
+            <ol class="profile-history-list" id="profileHistory"></ol>
+            <p class="field-hint" id="profileHistoryEmpty" hidden>Seu histórico aparecerá quando você iniciar um episódio.</p>
+        </section>
+    </div>
+`);
+
 function episodeList(anime) {
     return [...(anime.anime_episodes || [])].sort((a, b) =>
         Number(a.season_number || 1) - Number(b.season_number || 1) ||
@@ -561,6 +627,364 @@ function animeStatusLabel(status) {
         paused: "Em pausa"
     })[status] || status || "Concluído";
 }
+
+function rankForCount(count) {
+    let rankIndex = 0;
+    RANKS.forEach((rank, index) => {
+        if (count >= rank.threshold) rankIndex = index;
+    });
+    return { ...RANKS[rankIndex], index: rankIndex };
+}
+
+function profileInitial(name) {
+    return Array.from(String(name || "M"))[0].toLocaleUpperCase("pt-BR");
+}
+
+function setAvatarView(image, initial, url, name) {
+    initial.textContent = profileInitial(name);
+    if (url) {
+        image.src = url;
+        image.hidden = false;
+        initial.hidden = true;
+    } else {
+        image.removeAttribute("src");
+        image.hidden = true;
+        initial.hidden = false;
+    }
+}
+
+function updateProfileHeader() {
+    const userName = profile?.display_name ||
+        currentUser?.user_metadata?.full_name ||
+        currentUser?.user_metadata?.name ||
+        "Membro";
+    const rank = rankForCount(watchedAnimeCount);
+    document.querySelector("#profileDisplayNameNav").textContent = currentUser ? userName : "Perfil";
+    document.querySelector("#profileRankNav").textContent = rank.name;
+    document.querySelector("#profileRankNav").hidden = !currentUser;
+    document.querySelector("#profileButton").setAttribute(
+        "aria-label",
+        currentUser ? `Abrir perfil de ${userName}, título ${rank.name}` : "Entrar ou abrir perfil"
+    );
+    setAvatarView(
+        document.querySelector("#profileAvatarImage"),
+        document.querySelector("#profileAvatarInitial"),
+        avatarPreviewUrl || profileAvatarUrl,
+        userName
+    );
+
+    document.querySelector("#profileNameDisplay").textContent = userName;
+    document.querySelector("#profileRankBadge").textContent = rank.name;
+    document.querySelector("#profileWatchedCount").textContent = watchedAnimeCount;
+    setAvatarView(
+        document.querySelector("#profileAvatarPreview"),
+        document.querySelector("#profileAvatarLetter"),
+        avatarPreviewUrl || profileAvatarUrl,
+        userName
+    );
+}
+
+function renderProfileCollections() {
+    const favoriteAnimes = animes.filter(anime => isFavorite(anime.id));
+    const favoritesContainer = document.querySelector("#profileFavorites");
+    favoritesContainer.innerHTML = favoriteAnimes.map(anime => `
+        <article class="profile-favorite-card">
+            <button class="profile-favorite-open" type="button" data-profile-anime="${escapeHtml(anime.id)}">
+                <img src="${escapeHtml(anime.image)}" alt="${escapeHtml(anime.title)}" loading="lazy">
+                <span>${escapeHtml(anime.title)}</span>
+            </button>
+            <button class="profile-favorite-remove" type="button" data-profile-favorite="${escapeHtml(anime.id)}" aria-label="Remover ${escapeHtml(anime.title)} dos favoritos">♥</button>
+        </article>
+    `).join("");
+    document.querySelector("#profileFavoritesEmpty").hidden = favoriteAnimes.length > 0;
+
+    const historyContainer = document.querySelector("#profileHistory");
+    const visibleHistory = watchHistory.filter(entry => entry.episode?.anime);
+    historyContainer.innerHTML = visibleHistory.map(entry => {
+        const episode = entry.episode;
+        const anime = episode.anime;
+        const watchedDate = new Date(entry.last_watched_at);
+        const dateLabel = Number.isNaN(watchedDate.getTime())
+            ? ""
+            : watchedDate.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+        return `
+            <li class="profile-history-item">
+                <img src="${escapeHtml(anime.image_url || "")}" alt="" loading="lazy">
+                <button class="profile-history-open" type="button" data-profile-anime="${escapeHtml(anime.id)}">
+                    <strong>${escapeHtml(anime.title)}</strong>
+                    <span>Temporada ${Number(episode.season_number || 1)} · Episódio ${Number(episode.episode_number)}</span>
+                </button>
+                <time>${escapeHtml(dateLabel)}</time>
+            </li>
+        `;
+    }).join("");
+    document.querySelector("#profileHistoryEmpty").hidden = visibleHistory.length > 0;
+}
+
+function setProfileTab(tabName) {
+    profileDialog.querySelectorAll("[data-profile-tab]").forEach(button => {
+        const selected = button.dataset.profileTab === tabName;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-selected", String(selected));
+    });
+    profileDialog.querySelectorAll("[data-profile-panel]").forEach(panel => {
+        panel.hidden = panel.dataset.profilePanel !== tabName;
+    });
+}
+
+async function loadWatchData() {
+    if (!currentUser || !supabaseClient) return;
+    const userId = currentUser.id;
+    const [countResult, historyResult] = await Promise.all([
+        supabaseClient.rpc("get_my_watched_anime_count"),
+        supabaseClient
+            .from("watch_history")
+            .select("episode_id,last_watched_at,episode:anime_episodes(episode_number,season_number,title,anime:animes(id,title,image_url))")
+            .order("last_watched_at", { ascending: false })
+            .limit(100)
+    ]);
+    if (currentUser?.id !== userId) return;
+
+    if (countResult.error) {
+        console.error("Falha ao carregar o total de animes assistidos.", countResult.error);
+        profileErrorMessage = "Execute a versão atualizada de supabase-setup.sql para ativar o histórico.";
+    } else {
+        watchedAnimeCount = Number(countResult.data) || 0;
+    }
+    if (historyResult.error) {
+        console.error("Falha ao carregar o histórico de episódios.", historyResult.error);
+        profileErrorMessage = "Não foi possível carregar o histórico. Confira a configuração do banco.";
+        watchHistory = [];
+    } else {
+        watchHistory = historyResult.data || [];
+    }
+    updateProfileHeader();
+    renderProfileCollections();
+}
+
+async function loadProfileData() {
+    if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
+    avatarPreviewUrl = null;
+    profile = null;
+    profileAvatarUrl = null;
+    watchHistory = [];
+    watchedAnimeCount = 0;
+    profileErrorMessage = "";
+    updateProfileHeader();
+    renderProfileCollections();
+    if (!currentUser || !supabaseClient) {
+        return;
+    }
+
+    const userId = currentUser.id;
+    const { data, error } = await supabaseClient
+        .from("profiles")
+        .select("display_name,avatar_path")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+    if (currentUser?.id !== userId) return;
+    if (error) {
+        console.error("Falha ao carregar o perfil.", error);
+        profileErrorMessage = "Execute a versão atualizada de supabase-setup.sql para ativar o perfil.";
+        profile = null;
+        profileAvatarUrl = null;
+        updateProfileHeader();
+        return;
+    }
+
+    if (data) {
+        profile = data;
+    } else {
+        const defaultName = String(
+            currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || ""
+        ).trim().slice(0, 40);
+        const { data: createdProfile, error: createError } = await supabaseClient
+            .from("profiles")
+            .insert({ user_id: currentUser.id, display_name: defaultName })
+            .select("display_name,avatar_path")
+            .single();
+        if (currentUser?.id !== userId) return;
+        if (createError) {
+            console.error("Falha ao criar o perfil.", createError);
+            profileErrorMessage = "Não foi possível criar o perfil. Confira as políticas do Supabase.";
+            profile = null;
+            updateProfileHeader();
+            return;
+        }
+        profile = createdProfile;
+    }
+
+    profileAvatarUrl = null;
+    if (profile.avatar_path) {
+        const { data: signedAvatar, error: avatarError } = await supabaseClient
+            .storage
+            .from(AVATAR_BUCKET)
+            .createSignedUrl(profile.avatar_path, 3600);
+        if (currentUser?.id !== userId) return;
+        if (avatarError) {
+            console.error("Falha ao carregar a foto privada do perfil.", avatarError);
+            profileErrorMessage = "Não foi possível carregar sua foto. Confira o bucket privado de avatares.";
+        } else {
+            profileAvatarUrl = signedAvatar.signedUrl;
+        }
+    }
+
+    await loadWatchData();
+    if (currentUser?.id !== userId) return;
+    updateProfileHeader();
+}
+
+async function openProfile(tabName) {
+    if (!currentUser) {
+        requestAccount("Entre ou crie uma conta para acessar seu perfil.");
+        return;
+    }
+    await loadProfileData();
+    profileDialog.querySelector("#profileDisplayName").value = profile?.display_name || "";
+    profileDialog.querySelector("#profilePhoto").value = "";
+    profileDialog.querySelector("#profileMessage").textContent = profileErrorMessage;
+    setProfileTab(tabName);
+    if (!profileDialog.open) profileDialog.showModal();
+}
+
+function showRankPromotion(rank) {
+    const messages = {
+        Amador: "Sua jornada anime começou com tudo. Continue explorando!",
+        Semipro: "Você já conhece muitos mundos. A próxima maratona espera!",
+        Profissa: "Esse catálogo não tem mais segredos para você!",
+        Lenda: "Seu nome já ecoa entre os grandes fãs de anime!",
+        "Quase Otaku": "Falta pouco para alcançar o nível supremo!",
+        Otakeiro: "Uma coleção incrível. Você está quase no topo!",
+        "Imperador animeiro": "O trono é seu. Sua lenda está completa!"
+    };
+    const toast = document.querySelector("#rankToast");
+    document.querySelector("#rankToastName").textContent = rank.name;
+    document.querySelector("#rankToastMessage").textContent = messages[rank.name] || "Nova conquista desbloqueada!";
+    toast.hidden = false;
+    toast.classList.remove("show");
+    window.requestAnimationFrame(() => toast.classList.add("show"));
+    window.clearTimeout(rankToastTimer);
+    rankToastTimer = window.setTimeout(() => {
+        toast.classList.remove("show");
+        toast.hidden = true;
+    }, 7000);
+}
+
+async function recordEpisodeView(episode) {
+    if (!currentUser || !supabaseClient) return;
+    const userId = currentUser.id;
+    const previousRank = rankForCount(watchedAnimeCount);
+    const { error } = await supabaseClient.rpc("record_episode_view", {
+        p_episode_id: episode.id
+    });
+    if (currentUser?.id !== userId) return;
+    if (error) {
+        console.error("Falha ao salvar o histórico do episódio.", error);
+        if (profileDialog.open) {
+            profileDialog.querySelector("#profileMessage").textContent =
+                "Não foi possível salvar o histórico. Confira a configuração do Supabase.";
+        }
+        return;
+    }
+
+    await loadWatchData();
+    const currentRank = rankForCount(watchedAnimeCount);
+    if (currentRank.index > previousRank.index) showRankPromotion(currentRank);
+}
+
+profileDialog.querySelector(".profile-tabs").addEventListener("click", event => {
+    const tab = event.target.closest("[data-profile-tab]");
+    if (tab) setProfileTab(tab.dataset.profileTab);
+});
+
+profileDialog.addEventListener("click", event => {
+    const favorite = event.target.closest("[data-profile-favorite]");
+    if (favorite) {
+        toggleFavorite(favorite.dataset.profileFavorite);
+        return;
+    }
+    const animeButton = event.target.closest("[data-profile-anime]");
+    if (animeButton) {
+        const anime = animes.find(item => String(item.id) === animeButton.dataset.profileAnime);
+        if (anime) {
+            profileDialog.close();
+            openAnimeModal(anime);
+        }
+    }
+});
+
+document.querySelector("#profileButton").addEventListener("click", () => openProfile("account"));
+document.querySelector("#rankToastClose").addEventListener("click", () => {
+    window.clearTimeout(rankToastTimer);
+    document.querySelector("#rankToast").hidden = true;
+});
+
+document.querySelector("#profilePhoto").addEventListener("change", event => {
+    const file = event.currentTarget.files[0];
+    const message = profileDialog.querySelector("#profileMessage");
+    message.textContent = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3 * 1024 * 1024) {
+        message.textContent = "Escolha JPG, PNG ou WebP com até 3 MB.";
+        event.currentTarget.value = "";
+        return;
+    }
+    if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
+    avatarPreviewUrl = URL.createObjectURL(file);
+    updateProfileHeader();
+});
+
+profileDialog.querySelector("#profileForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity() || !currentUser || !supabaseClient) return;
+    const message = profileDialog.querySelector("#profileMessage");
+    const displayName = String(new FormData(form).get("display_name") || "").trim();
+    if (!displayName) {
+        message.textContent = "Informe um nome para o perfil.";
+        return;
+    }
+    const file = profileDialog.querySelector("#profilePhoto").files[0];
+    let avatarPath = profile?.avatar_path || null;
+
+    if (file) {
+        const { error: uploadError } = await supabaseClient.storage
+            .from(AVATAR_BUCKET)
+            .upload(`${currentUser.id}/avatar`, file, {
+                upsert: true,
+                contentType: file.type,
+                cacheControl: "3600"
+            });
+        if (uploadError) {
+            message.textContent = "Não foi possível enviar a foto. Confira o bucket e as permissões.";
+            console.error("Falha ao enviar foto de perfil.", uploadError);
+            return;
+        }
+        avatarPath = `${currentUser.id}/avatar`;
+    }
+
+    const { data, error } = await supabaseClient
+        .from("profiles")
+        .upsert({
+            user_id: currentUser.id,
+            display_name: displayName,
+            avatar_path: avatarPath,
+            updated_at: new Date().toISOString()
+        }, { onConflict: "user_id" })
+        .select("display_name,avatar_path")
+        .single();
+    if (error) {
+        message.textContent = "Não foi possível salvar o perfil. Confira as políticas do Supabase.";
+        console.error("Falha ao salvar perfil.", error);
+        return;
+    }
+
+    profile = data;
+    if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
+    avatarPreviewUrl = null;
+    await loadProfileData();
+    message.textContent = "Perfil salvo com sucesso.";
+});
 
 function renderGenreControls() {
     const genres = [...new Set([
@@ -584,16 +1008,19 @@ function updateAdminControls() {
         !currentUser ? "Entrar ou criar conta" : isAdmin ? "Administrador conectado; sair" : "Sair da conta"
     );
     addAnimeButton.hidden = !isAdmin;
+    updateProfileHeader();
 }
 
 async function checkAdmin(session) {
     const previousUserId = currentUser?.id || null;
     currentUser = session?.user || null;
     if (previousUserId !== (currentUser?.id || null)) {
+        if (profileDialog.open) profileDialog.close();
         const key = currentUser ? `${FAVORITES_KEY}:${currentUser.id}` : FAVORITES_KEY;
         const userFavorites = readStorage(key, []);
         favorites = new Set(Array.isArray(userFavorites) ? userFavorites : []);
         updateFavoriteCount();
+        await loadProfileData();
     }
     if (!session || !supabaseClient) {
         isAdmin = false;
@@ -620,6 +1047,7 @@ async function loadCatalog() {
         renderGenreControls();
         renderAnimes();
         renderRanking();
+        renderProfileCollections();
         setHero(null);
         return;
     }
@@ -633,6 +1061,7 @@ async function loadCatalog() {
         animes = [];
         renderAnimes();
         renderRanking();
+        renderProfileCollections();
         setHero(null);
         setStatus("Falha ao carregar o catalogo. Confira o banco e execute supabase-setup.sql.", "error");
         console.error("Falha ao carregar catalogo.", error);
@@ -648,6 +1077,7 @@ async function loadCatalog() {
     renderGenreControls();
     renderAnimes();
     renderRanking();
+    renderProfileCollections();
     setHero(animes[0] || null);
     setStatus(
         isAdmin ? "Sessao administrativa ativa." : currentUser ? "Conta conectada." : "",
@@ -679,14 +1109,14 @@ function toggleFavorite(id) {
     renderAnimes();
     renderRanking();
     updateHeroFavorite();
+    renderProfileCollections();
 }
 
 function filteredAnimes() {
     return animes.filter(anime => {
         const title = `${anime.title || ""} ${anime.titleEnglish || ""}`.toLowerCase();
         const genreMatch = activeGenre === "Todos" || (anime.genres || []).includes(activeGenre);
-        const favoriteMatch = !favoritesOnly || isFavorite(anime.id);
-        return title.includes(searchTerm.toLowerCase()) && genreMatch && favoriteMatch;
+        return title.includes(searchTerm.toLowerCase()) && genreMatch;
     });
 }
 
@@ -953,6 +1383,13 @@ function playEpisode(index, autoplay) {
     if (index < 0 || index >= episodes.length) return;
     activeEpisodeIndex = index;
     const episode = episodes[index];
+    recordEpisodeView(episode).catch(error => {
+        console.error("Falha inesperada ao salvar o histórico.", error);
+        if (profileDialog.open) {
+            profileDialog.querySelector("#profileMessage").textContent =
+                "Não foi possível salvar o histórico deste episódio.";
+        }
+    });
     const video = document.querySelector("#animeVideo");
     const embed = document.querySelector("#episodeEmbed");
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
@@ -1129,13 +1566,7 @@ document.querySelector("#favoritesButton").addEventListener("click", () => {
         requestAccount("Entre ou crie uma conta para ver seus favoritos.");
         return;
     }
-    searchTerm = "";
-    elements.search.value = "";
-    activeGenre = "Todos";
-    favoritesOnly = !favoritesOnly;
-    document.querySelectorAll(".genre").forEach(item => item.classList.toggle("active", item.dataset.genre === "Todos"));
-    renderAnimes();
-    document.querySelector("#catalogo").scrollIntoView();
+    openProfile("favorites");
 });
 
 document.querySelector("#heroFavorite").addEventListener("click", () => {
@@ -1168,7 +1599,14 @@ async function initialize() {
     }
     supabaseClient.auth.onAuthStateChange((event, session) => {
         if (event === "PASSWORD_RECOVERY") showPasswordRecovery();
-        checkAdmin(session).then(() => loadCatalog());
+        window.setTimeout(() => {
+            checkAdmin(session)
+                .then(() => loadCatalog())
+                .catch(error => {
+                    console.error("Falha ao atualizar a sessao autenticada.", error);
+                    setStatus("Nao foi possivel atualizar a conta. Tente recarregar a pagina.", "error");
+                });
+        }, 0);
     });
     const { data, error } = await supabaseClient.auth.getSession();
     if (error) {
