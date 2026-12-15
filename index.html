@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261215-3">
+    <link rel="stylesheet" href="style.css?v=20261215-4">
 </head>
 <body>
     <header class="navbar">
@@ -33,7 +33,16 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z"/></svg>
                 <span class="favorite-count" id="favoriteCount">0</span>
             </button>
-            <div class="avatar" aria-label="Perfil">R</div>
+            <button class="profile-button" id="profileButton" type="button" aria-label="Abrir perfil">
+                <span class="avatar profile-avatar" id="profileAvatar">
+                    <span id="profileAvatarInitial">R</span>
+                    <img id="profileAvatarImage" alt="" hidden>
+                </span>
+                <span class="profile-button-copy">
+                    <span id="profileDisplayNameNav">Perfil</span>
+                    <small id="profileRankNav" hidden></small>
+                </span>
+            </button>
         </div>
     </header>
 
@@ -109,8 +118,18 @@
         <div class="modal-content" id="modalContent"></div>
     </dialog>
 
+    <aside class="rank-toast" id="rankToast" role="status" aria-live="polite" hidden>
+        <span class="rank-toast-icon" aria-hidden="true">✦</span>
+        <div>
+            <span class="rank-toast-kicker">Nova promoção</span>
+            <strong id="rankToastName"></strong>
+            <p id="rankToastMessage"></p>
+        </div>
+        <button id="rankToastClose" type="button" aria-label="Fechar mensagem de promoção">×</button>
+    </aside>
+
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="supabase-config.js"></script>
-    <script src="script.js?v=20261215-3"></script>
+    <script src="script.js?v=20261215-4"></script>
 </body>
 </html>
