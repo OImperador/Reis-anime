@@ -103,6 +103,19 @@ function setStatus(message, kind) {
     status.hidden = !message;
 }
 
+function confirmAction({ title, message, confirmLabel }) {
+    const dialog = document.querySelector("#confirmDialog");
+    dialog.querySelector("#confirmDialogTitle").textContent = title;
+    dialog.querySelector("#confirmDialogMessage").textContent = message;
+    dialog.querySelector('[value="confirm"]').textContent = confirmLabel;
+    dialog.returnValue = "";
+
+    return new Promise(resolve => {
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+        dialog.showModal();
+    });
+}
+
 function createDialog(className, content, closeOnBackdrop = false) {
     const dialog = document.createElement("dialog");
     dialog.className = `anime-modal ${className}`;
@@ -1334,7 +1347,12 @@ function setHero(anime) {
 }
 
 async function deleteAnime(anime) {
-    if (!isAdmin || !window.confirm(`Remover "${anime.title}" e todos os episodios cadastrados?`)) return;
+    const confirmed = isAdmin && await confirmAction({
+        title: "Remover anime?",
+        message: `Remover "${anime.title}" e todos os episódios cadastrados? Esta ação não pode ser desfeita.`,
+        confirmLabel: "Remover anime"
+    });
+    if (!confirmed) return;
     const { error } = await supabaseClient.from("animes").delete().eq("id", anime.id);
     if (error) {
         setStatus("Nao foi possivel remover o anime.", "error");
@@ -1803,7 +1821,12 @@ async function editEpisode(episodeId) {
 }
 
 async function removeEpisode(episodeId) {
-    if (!isAdmin || !window.confirm("Remover este episodio?")) return;
+    const confirmed = isAdmin && await confirmAction({
+        title: "Remover episódio?",
+        message: "Este episódio será removido permanentemente do catálogo.",
+        confirmLabel: "Remover episódio"
+    });
+    if (!confirmed) return;
     const animeId = activeAnime.id;
     const { error } = await supabaseClient.from("anime_episodes").delete().eq("id", episodeId);
     if (error) {
