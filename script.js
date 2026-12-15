@@ -15,6 +15,7 @@ let animes = [];
 let isAdmin = false;
 let currentUser = null;
 let accountDialog = null;
+let passwordRecoveryDialog = null;
 let activeGenre = "Todos";
 let searchTerm = "";
 let favoritesOnly = false;
@@ -101,6 +102,7 @@ function setupAdminAccess() {
             <label>Senha
                 <input name="password" type="password" autocomplete="current-password" required>
             </label>
+            <button class="text-button" id="forgotPasswordButton" type="button">Esqueci minha senha</button>
             <p class="form-message" aria-live="polite"></p>
             <div class="account-actions">
                 <button class="primary-button" type="submit" name="action" value="login">Entrar</button>
@@ -109,6 +111,80 @@ function setupAdminAccess() {
         </form>
     `);
     accountDialog = loginDialog;
+
+    passwordRecoveryDialog = createDialog("form-modal login-modal", `
+        <button class="modal-close" type="button" aria-label="Fechar recuperacao">×</button>
+        <form class="anime-form" id="passwordRecoveryForm">
+            <span class="section-kicker">Recuperar acesso</span>
+            <h2>Definir nova senha</h2>
+            <label>Nova senha
+                <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <label>Confirme a nova senha
+                <input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <p class="form-message" aria-live="polite"></p>
+            <button class="primary-button" type="submit">Salvar nova senha</button>
+        </form>
+    `);
+
+    loginDialog.querySelector("#forgotPasswordButton").addEventListener("click", async () => {
+        const emailInput = loginDialog.querySelector('input[name="email"]');
+        const message = loginDialog.querySelector(".form-message");
+        message.textContent = "";
+        if (!emailInput.reportValidity()) return;
+        if (window.location.protocol === "file:") {
+            message.textContent = "Abra o site publicado para solicitar a recuperacao de senha.";
+            return;
+        }
+
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(emailInput.value.trim(), { redirectTo });
+        if (error) {
+            message.textContent = "Nao foi possivel enviar o link. Confira o e-mail e tente novamente.";
+            console.error("Falha ao solicitar recuperacao de senha.", error);
+            return;
+        }
+        message.textContent = "Se houver uma conta com esse e-mail, enviaremos um link para redefinir a senha.";
+    });
+
+    passwordRecoveryDialog.querySelector("#passwordRecoveryForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const formData = new FormData(form);
+        const password = String(formData.get("password"));
+        const confirmation = String(formData.get("passwordConfirmation"));
+        const message = passwordRecoveryDialog.querySelector(".form-message");
+        if (password !== confirmation) {
+            message.textContent = "As senhas nao conferem.";
+            return;
+        }
+
+        const { error } = await supabaseClient.auth.updateUser({ password });
+        if (error) {
+            message.textContent = "Nao foi possivel atualizar a senha. Abra novamente o link de recuperacao.";
+            console.error("Falha ao definir nova senha.", error);
+            return;
+        }
+
+        passwordRecoveryDialog.close();
+        form.reset();
+        const { data, error: sessionError } = await supabaseClient.auth.getSession();
+        if (sessionError) {
+            setStatus("Senha atualizada. Entre novamente com a nova senha.", "success");
+            console.error("Falha ao ler sessao apos redefinir a senha.", sessionError);
+            return;
+        }
+        await checkAdmin(data.session);
+        setStatus("Senha atualizada com sucesso.", "success");
+    });
+
+    function showPasswordRecovery() {
+        if (accountDialog.open) accountDialog.close();
+        passwordRecoveryDialog.querySelector(".form-message").textContent = "";
+        passwordRecoveryDialog.showModal();
+    }
 
     accessButton.addEventListener("click", async () => {
         if (!hasSupabaseConfig || !supabaseClient) {
@@ -168,10 +244,10 @@ function setupAdminAccess() {
         form.reset();
     });
 
-    return accessButton;
+    return { accessButton, showPasswordRecovery };
 }
 
-const adminAccessButton = setupAdminAccess();
+const { accessButton: adminAccessButton, showPasswordRecovery } = setupAdminAccess();
 
 function requestAccount(message) {
     if (!supabaseClient) {
@@ -795,7 +871,8 @@ async function initialize() {
         console.error("Nao foi possivel inicializar o Supabase.", error);
         return;
     }
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") showPasswordRecovery();
         checkAdmin(session).then(() => loadCatalog());
     });
     const { data, error } = await supabaseClient.auth.getSession();
