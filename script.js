@@ -293,12 +293,24 @@ function setupCatalogControls() {
             <label>Titulo
                 <input name="title" type="text" maxlength="100" required>
             </label>
-            <div class="form-row">
+            <div class="form-row two-column">
                 <label>Ano
-                    <input name="year" type="number" min="1900" max="2200">
+                    <span class="number-input">
+                        <input name="year" type="number" min="1900" max="2200">
+                        <span class="number-stepper">
+                            <button class="number-step" type="button" data-number-step="up" aria-label="Aumentar ano"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                            <button class="number-step" type="button" data-number-step="down" aria-label="Diminuir ano"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+                        </span>
+                    </span>
                 </label>
                 <label>Nota (0 a 10)
-                    <input name="score" type="number" min="0" max="10" step="0.1" value="8" required>
+                    <span class="number-input">
+                        <input name="score" type="number" min="0" max="10" step="0.1" value="8" required>
+                        <span class="number-stepper">
+                            <button class="number-step" type="button" data-number-step="up" aria-label="Aumentar nota"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                            <button class="number-step" type="button" data-number-step="down" aria-label="Diminuir nota"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+                        </span>
+                    </span>
                 </label>
             </div>
             <div class="form-row">
@@ -452,12 +464,24 @@ const episodeDialog = createDialog("form-modal", `
     <form class="anime-form" id="addEpisodeForm">
         <span class="section-kicker">Somente administrador</span>
         <h2 id="episodeFormTitle">Adicionar episodio</h2>
-        <div class="form-row">
+        <div class="form-row two-column">
             <label>Temporada
-                <input name="season_number" type="number" min="1" value="1" required>
+                <span class="number-input">
+                    <input name="season_number" type="number" min="1" value="1" required>
+                    <span class="number-stepper">
+                        <button class="number-step" type="button" data-number-step="up" aria-label="Aumentar temporada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                        <button class="number-step" type="button" data-number-step="down" aria-label="Diminuir temporada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+                    </span>
+                </span>
             </label>
             <label>Numero do episodio
-                <input name="episode_number" type="number" min="1" required>
+                <span class="number-input">
+                    <input name="episode_number" type="number" min="1" required>
+                    <span class="number-stepper">
+                        <button class="number-step" type="button" data-number-step="up" aria-label="Aumentar episódio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                        <button class="number-step" type="button" data-number-step="down" aria-label="Diminuir episódio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+                    </span>
+                </span>
             </label>
         </div>
         <label>Fonte do video
@@ -966,6 +990,16 @@ playerDialog.addEventListener("close", () => {
     embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
     reopenAnimeAfterPlayer = false;
+});
+
+document.addEventListener("click", event => {
+    const stepButton = event.target.closest("[data-number-step]");
+    if (!stepButton) return;
+    const input = stepButton.closest(".number-input").querySelector('input[type="number"]');
+    if (stepButton.dataset.numberStep === "up") input.stepUp();
+    else input.stepDown();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
 elements.search.addEventListener("input", event => {
