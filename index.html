@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261215-8">
+    <link rel="stylesheet" href="style.css?v=20261215-9">
 </head>
 <body>
     <header class="navbar">
@@ -118,6 +118,21 @@
         <div class="modal-content" id="modalContent"></div>
     </dialog>
 
+    <dialog class="anime-modal confirm-dialog" id="confirmDialog" aria-labelledby="confirmDialogTitle" aria-describedby="confirmDialogMessage">
+        <div class="confirm-dialog-content">
+            <span class="confirm-dialog-icon" aria-hidden="true">!</span>
+            <div class="confirm-dialog-copy">
+                <span class="section-kicker">Confirmar ação</span>
+                <h2 id="confirmDialogTitle"></h2>
+                <p id="confirmDialogMessage"></p>
+            </div>
+            <form class="confirm-dialog-actions" method="dialog">
+                <button class="secondary-button" type="submit" value="cancel">Cancelar</button>
+                <button class="danger-button" type="submit" value="confirm">Remover</button>
+            </form>
+        </div>
+    </dialog>
+
     <aside class="rank-toast" id="rankToast" role="status" aria-live="polite" hidden>
         <span class="rank-toast-icon" aria-hidden="true">✦</span>
         <div>
@@ -130,6 +145,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="supabase-config.js"></script>
-    <script src="script.js?v=20261215-8"></script>
+    <script src="script.js?v=20261215-9"></script>
 </body>
 </html>
