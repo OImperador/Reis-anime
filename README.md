@@ -6,7 +6,7 @@ Catalogo publico com contas de usuario, cadastro administrativo protegido por Su
 
 1. Crie um projeto no Supabase e habilite o provedor de e-mail e o cadastro de usuarios em **Authentication > Providers**.
 2. Em **Authentication > Users**, crie a conta que sera administradora. Usuarios comuns poderao criar suas proprias contas pelo botao **Entrar** do site.
-3. Abra `supabase-setup.sql` e, **no final do arquivo**, troque `SEU_EMAIL` pelo e-mail exato da conta administradora.
+3. Abra `supabase-setup.sql` e, **no final do arquivo**, substitua `SEU_EMAIL` pelo e-mail exato da conta administradora.
 4. No **SQL Editor** do Supabase, execute o arquivo `supabase-setup.sql` completo. Se o e-mail nao corresponder a um usuario existente, o SQL exibira um erro.
 5. Copie a **Project URL** e a chave **anon/public** das configuracoes da API do Supabase para `supabase-config.js`.
 6. Publique os arquivos como um site estatico. Cadastre a URL publicada e a URL local de desenvolvimento em **Authentication > URL Configuration** no Supabase.
@@ -24,6 +24,18 @@ Se esquecer a senha, use **Esqueci minha senha** no formulario de login. O link 
 No painel do anime, o administrador pode atualizar poster, imagem de destaque, titulo, sinopse, nota, ano, generos, formato, status e classificacao sem remover o anime. Cada anime pode reunir varias temporadas; o numero da temporada e do episodio pode ser editado e o numero do episodio precisa ser unico dentro daquela temporada.
 
 Episodios aceitam video direto MP4/WebM, links compartilhaveis do Google Drive e videos do YouTube ou Vimeo. Os links precisam usar HTTPS; links incorporados sao normalizados para os dominios permitidos pela politica de seguranca e carregados em um iframe isolado. Para o Drive, permita o acesso ao video para quem tiver o link. O servidor de videos diretos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo no navegador, selecao de episodio e avancao automatica para o proximo nos videos diretos.
+
+## Automacoes do catalogo
+
+- **Dados do anime:** no formulario administrativo, busque pelo titulo e escolha uma das correspondencias do Jikan. Poster e metadados sao preenchidos para revisao; nada e salvo ate voce confirmar. A consulta depende de internet, pode sofrer limite de requisicoes do provedor e nao precisa de chave de API.
+- **Episodios em lote:** no formulario de episodio, abra **Importar varios episodios por arquivo**, baixe o modelo e selecione CSV ou JSON. O CSV aceita as colunas `season_number,episode_number,title,video_url,provider` (tambem reconhece cabecalhos em portugues); `provider` pode ser `direct`, `google_drive` ou `embed`. JSON deve ser uma lista desses objetos ou um objeto com a propriedade `episodes`. Cada lote aceita ate 500 episodios; todo o lote e validado antes de uma unica gravacao, e duplicatas/URLs invalidas impedem a importacao completa.
+- **Links de episodio:** ao colar um link, o formulario tenta reconhecer Drive, YouTube/Vimeo ou MP4/WebM e verifica HTTPS e o formato do provedor. A verificacao nao consegue confirmar a disponibilidade real do video nem as permissoes do host; teste a reproducao depois de salvar.
+
+## Publicacao e verificacao do Supabase
+
+O workflow `.github/workflows/deploy.yml` verifica a sintaxe JavaScript, confere a URL/chave publica do Supabase e sua compatibilidade com a CSP, e publica os arquivos estaticos no GitHub Pages quando ha push em `main`. Para ativar a publicacao automatica, configure uma vez **Settings > Pages > Build and deployment > Source > GitHub Actions**. Pull requests executam a validacao, mas nao publicam. O workflow publica `supabase-config.js`, que deve conter somente URL e chave publica `anon`; nunca adicione uma chave `service_role`. Para validar localmente, rode `node --check script.js` e `node scripts/validate-site.mjs`.
+
+Depois de executar `supabase-setup.sql`, rode `supabase-check.sql` no SQL Editor. Essa verificacao e somente leitura e confirma as tabelas, politicas, funcoes e bucket necessarios sem exibir dados da conta administradora. A criacao/alteracao do banco permanece manual para evitar que um deploy de codigo aplique mudancas privilegiadas ou inesperadas.
 
 ## Perfil, favoritos e progresso
 
