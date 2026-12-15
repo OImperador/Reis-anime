@@ -10,9 +10,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261215-10">
+    <link rel="stylesheet" href="style.css?v=20261215-13">
 </head>
 <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <header class="navbar">
         <a class="brand" href="#" aria-label="Reis Anime inicio">
             <span class="brand-mark">R</span>
@@ -46,7 +47,7 @@
         </div>
     </header>
 
-    <main>
+    <main id="conteudo">
         <section class="hero" id="inicio">
             <div class="hero-backdrop" id="heroBackdrop"></div>
             <div class="hero-overlay"></div>
@@ -73,6 +74,25 @@
             </div>
         </section>
 
+        <section class="continue-section" id="continueSection" aria-labelledby="continueHeading" hidden>
+            <div class="continue-heading">
+                <span class="section-kicker">Sua sessão</span>
+                <h2 id="continueHeading">Continue assistindo</h2>
+            </div>
+            <article class="continue-card">
+                <img id="continuePoster" alt="" loading="lazy" decoding="async">
+                <div class="continue-copy">
+                    <h3 id="continueAnimeTitle"></h3>
+                    <p id="continueEpisodeTitle"></p>
+                    <div class="continue-progress" role="progressbar" aria-label="Progresso do episódio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <span id="continueProgressBar"></span>
+                    </div>
+                    <p class="continue-progress-label" id="continueProgressLabel"></p>
+                </div>
+                <button class="primary-button" id="continueButton" type="button">Continuar</button>
+            </article>
+        </section>
+
         <section class="catalog-section" id="catalogo">
             <div class="section-heading">
                 <div>
@@ -86,13 +106,13 @@
             </div>
 
             <div class="genre-list" id="genreList" aria-label="Filtros por genero">
-                <button class="genre active" type="button" data-genre="Todos">Todos</button>
-                <button class="genre" type="button" data-genre="Action">Acao</button>
-                <button class="genre" type="button" data-genre="Adventure">Aventura</button>
-                <button class="genre" type="button" data-genre="Fantasy">Fantasia</button>
-                <button class="genre" type="button" data-genre="Drama">Drama</button>
-                <button class="genre" type="button" data-genre="Comedy">Comedia</button>
-                <button class="genre" type="button" data-genre="Romance">Romance</button>
+                <button class="genre active" type="button" data-genre="Todos" aria-pressed="true">Todos</button>
+                <button class="genre" type="button" data-genre="Action" aria-pressed="false">Acao</button>
+                <button class="genre" type="button" data-genre="Adventure" aria-pressed="false">Aventura</button>
+                <button class="genre" type="button" data-genre="Fantasy" aria-pressed="false">Fantasia</button>
+                <button class="genre" type="button" data-genre="Drama" aria-pressed="false">Drama</button>
+                <button class="genre" type="button" data-genre="Comedy" aria-pressed="false">Comedia</button>
+                <button class="genre" type="button" data-genre="Romance" aria-pressed="false">Romance</button>
             </div>
 
             <div class="anime-grid" id="animeGrid" aria-live="polite"></div>
@@ -145,6 +165,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="supabase-config.js"></script>
-    <script src="script.js?v=20261215-10"></script>
+    <script src="script.js?v=20261215-13"></script>
 </body>
 </html>
