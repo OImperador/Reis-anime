@@ -21,12 +21,18 @@ let activeGenre = "Todos";
 let searchTerm = "";
 let activeAnime = null;
 let activeEpisodeIndex = 0;
+let activePlayingEpisode = null;
 let reopenAnimeAfterPlayer = false;
 let profile = null;
 let profileAvatarUrl = null;
 let avatarPreviewUrl = null;
 let watchHistory = [];
 let watchedAnimeCount = 0;
+let lastProgressSyncAt = 0;
+let lastProgressLocalSaveAt = 0;
+let progressSyncQueue = Promise.resolve();
+let animeAuditRequestGeneration = 0;
+let globalAuditRequestGeneration = 0;
 let profileErrorMessage = "";
 let rankToastTimer = null;
 
@@ -321,6 +327,13 @@ function setupCatalogControls() {
     addButton.hidden = true;
     heading.insertBefore(addButton, heading.querySelector(".search-box"));
 
+    const auditButton = document.createElement("button");
+    auditButton.className = "secondary-button admin-audit-button";
+    auditButton.type = "button";
+    auditButton.textContent = "Histórico";
+    auditButton.hidden = true;
+    heading.insertBefore(auditButton, heading.querySelector(".search-box"));
+
     const status = document.createElement("p");
     status.id = "backendStatus";
     status.className = "backend-status";
@@ -380,6 +393,12 @@ function setupCatalogControls() {
                 </label>
                 <label>Classificação indicativa
                     <input name="age_rating" type="text" maxlength="20" placeholder="Ex.: 14+">
+                </label>
+                <label>Publicação
+                    <select name="publication_status">
+                        <option value="draft">Rascunho (só administradores)</option>
+                        <option value="published">Publicado</option>
+                    </select>
                 </label>
             </div>
             <label>Gêneros
@@ -567,6 +586,7 @@ function setupCatalogControls() {
         form.elements.score.value = anime.score ?? 0;
         form.elements.format.value = anime.format || "TV";
         form.elements.status.value = anime.status || "completed";
+        form.elements.publication_status.value = anime.publication_status || "published";
         form.elements.age_rating.value = anime.age_rating || "";
         form.elements.image.value = anime.image_url || anime.image || "";
         form.elements.banner.value = anime.banner_url || anime.banner || "";
@@ -616,7 +636,8 @@ function setupCatalogControls() {
             banner_url: bannerUrl,
             format: String(data.get("format")),
             status: String(data.get("status")),
-            age_rating: String(data.get("age_rating")).trim()
+            age_rating: String(data.get("age_rating")).trim(),
+            publication_status: String(data.get("publication_status"))
         };
         const query = form.dataset.animeId
             ? supabaseClient.from("animes").update(anime).eq("id", form.dataset.animeId)
@@ -635,7 +656,11 @@ function setupCatalogControls() {
         searchTerm = "";
         activeGenre = "Todos";
         elements.search.value = "";
-        document.querySelectorAll(".genre").forEach(button => button.classList.toggle("active", button.dataset.genre === "Todos"));
+        document.querySelectorAll(".genre").forEach(button => {
+            const selected = button.dataset.genre === "Todos";
+            button.classList.toggle("active", selected);
+            button.setAttribute("aria-pressed", String(selected));
+        });
         await loadCatalog();
         if (editedAnimeId) {
             const updatedAnime = animes.find(item => String(item.id) === String(editedAnimeId));
@@ -644,10 +669,10 @@ function setupCatalogControls() {
         document.querySelector("#catalogo").scrollIntoView();
     });
 
-    return { addButton, editAnime };
+    return { addButton, auditButton, editAnime };
 }
 
-const { addButton: addAnimeButton, editAnime } = setupCatalogControls();
+const { addButton: addAnimeButton, auditButton: adminAuditButton, editAnime } = setupCatalogControls();
 
 const episodeDialog = createDialog("form-modal", `
     <button class="modal-close" type="button" aria-label="Fechar episodio">×</button>
@@ -657,6 +682,12 @@ const episodeDialog = createDialog("form-modal", `
         <details class="bulk-import-panel" id="bulkImportPanel">
             <summary>Importar vários episódios por arquivo</summary>
             <p class="field-hint">CSV com temporada, episódio, título, URL e fonte; ou JSON com uma lista de episódios. Até 500 por importação.</p>
+            <label>Publicação do lote
+                <select id="bulkEpisodePublicationStatus">
+                    <option value="draft">Rascunho (só administradores)</option>
+                    <option value="published">Publicado</option>
+                </select>
+            </label>
             <button class="secondary-button" id="downloadEpisodeTemplate" type="button">Baixar modelo CSV</button>
             <label>Arquivo CSV ou JSON
                 <input id="bulkEpisodesFile" type="file" accept=".csv,.json,text/csv,application/json">
@@ -689,6 +720,12 @@ const episodeDialog = createDialog("form-modal", `
                 <option value="direct">Video direto (MP4/WebM)</option>
                 <option value="google_drive">Google Drive</option>
                 <option value="embed">YouTube / Vimeo (incorporado)</option>
+            </select>
+        </label>
+        <label>Publicação
+            <select name="publication_status">
+                <option value="draft">Rascunho (só administradores)</option>
+                <option value="published">Publicado</option>
             </select>
         </label>
         <label>Titulo do episodio
@@ -782,6 +819,17 @@ const profileDialog = createDialog("form-modal profile-modal", `
             <ol class="profile-history-list" id="profileHistory"></ol>
             <p class="field-hint" id="profileHistoryEmpty" hidden>Seu histórico aparecerá quando você iniciar um episódio.</p>
         </section>
+    </div>
+`);
+
+const adminAuditDialog = createDialog("form-modal admin-audit-modal", `
+    <button class="modal-close" type="button" aria-label="Fechar histórico">×</button>
+    <div class="admin-audit-content">
+        <span class="section-kicker">Somente administrador</span>
+        <h2>Histórico de alterações</h2>
+        <p class="form-intro">Registro de criações, edições e remoções do catálogo.</p>
+        <p class="admin-audit-status" id="adminAuditStatus" role="status" aria-live="polite"></p>
+        <ol class="admin-audit-list" id="adminAuditEntries"></ol>
     </div>
 `);
 
@@ -885,13 +933,49 @@ function renderProfileCollections() {
                 <img src="${escapeHtml(anime.image_url || "")}" alt="" loading="lazy">
                 <button class="profile-history-open" type="button" data-profile-anime="${escapeHtml(anime.id)}">
                     <strong>${escapeHtml(anime.title)}</strong>
-                    <span>Temporada ${Number(episode.season_number || 1)} · Episódio ${Number(episode.episode_number)}</span>
+                    <span>Temporada ${Number(episode.season_number || 1)} · Episódio ${Number(episode.episode_number)}${entry.completed ? " · Concluído" : ""}</span>
                 </button>
                 <time>${escapeHtml(dateLabel)}</time>
             </li>
         `;
     }).join("");
     document.querySelector("#profileHistoryEmpty").hidden = visibleHistory.length > 0;
+}
+
+function renderContinueWatching() {
+    const section = document.querySelector("#continueSection");
+    const entry = currentUser && watchHistory.find(item =>
+        item.episode?.anime &&
+        !item.completed &&
+        Number(item.position_seconds) > 5
+    );
+    if (!entry) {
+        section.hidden = true;
+        return;
+    }
+
+    const episode = entry.episode;
+    const anime = animes.find(item => String(item.id) === String(episode.anime.id));
+    if (!anime) {
+        section.hidden = true;
+        return;
+    }
+
+    const position = Number(entry.position_seconds) || 0;
+    const duration = Number(entry.duration_seconds) || 0;
+    const percentage = duration > 0 ? Math.min(100, Math.round(position / duration * 100)) : 0;
+    document.querySelector("#continuePoster").src = anime.image;
+    document.querySelector("#continuePoster").alt = `Pôster de ${anime.title}`;
+    document.querySelector("#continueAnimeTitle").textContent = anime.title;
+    document.querySelector("#continueEpisodeTitle").textContent =
+        `Temporada ${Number(episode.season_number || 1)} · Episódio ${Number(episode.episode_number)}${episode.title ? ` — ${episode.title}` : ""}`;
+    const progress = document.querySelector(".continue-progress");
+    progress.setAttribute("aria-valuenow", String(percentage));
+    document.querySelector("#continueProgressBar").style.width = `${percentage}%`;
+    document.querySelector("#continueProgressLabel").textContent =
+        duration > 0 ? `${percentage}% assistido` : "Progresso salvo";
+    document.querySelector("#continueButton").dataset.episodeId = String(episode.id);
+    section.hidden = false;
 }
 
 function setProfileTab(tabName) {
@@ -912,7 +996,7 @@ async function loadWatchData() {
         supabaseClient.rpc("get_my_watched_anime_count"),
         supabaseClient
             .from("watch_history")
-            .select("episode_id,last_watched_at,episode:anime_episodes(episode_number,season_number,title,anime:animes(id,title,image_url))")
+            .select("episode_id,last_watched_at,position_seconds,duration_seconds,completed,episode:anime_episodes(id,anime_id,episode_number,season_number,title,anime:animes(id,title,image_url))")
             .order("last_watched_at", { ascending: false })
             .limit(100)
     ]);
@@ -933,6 +1017,7 @@ async function loadWatchData() {
     }
     updateProfileHeader();
     renderProfileCollections();
+    renderContinueWatching();
 }
 
 async function loadProfileData() {
@@ -945,6 +1030,7 @@ async function loadProfileData() {
     profileErrorMessage = "";
     updateProfileHeader();
     renderProfileCollections();
+    renderContinueWatching();
     if (!currentUser || !supabaseClient) {
         return;
     }
@@ -1170,7 +1256,7 @@ function renderGenreControls() {
         ["Todos", "Todos"],
         ...genres.map(genre => [genre, labels.get(genre) || genre])
     ].map(([value, label]) => `
-        <button class="genre ${activeGenre === value ? "active" : ""}" type="button" data-genre="${escapeHtml(value)}">${escapeHtml(label)}</button>
+        <button class="genre ${activeGenre === value ? "active" : ""}" type="button" data-genre="${escapeHtml(value)}" aria-pressed="${activeGenre === value}">${escapeHtml(label)}</button>
     `).join("");
 }
 
@@ -1181,6 +1267,7 @@ function updateAdminControls() {
         !currentUser ? "Entrar ou criar conta" : isAdmin ? "Administrador conectado; sair" : "Sair da conta"
     );
     addAnimeButton.hidden = !isAdmin;
+    adminAuditButton.hidden = !isAdmin;
     updateProfileHeader();
 }
 
@@ -1225,11 +1312,13 @@ async function loadCatalog() {
         return;
     }
     setStatus("Carregando catalogo...", "");
+    const requestUserId = currentUser?.id || null;
     const { data, error } = await supabaseClient
         .from("animes")
         .select("*, anime_episodes(*)")
         .order("created_at", { ascending: false });
 
+    if (requestUserId !== (currentUser?.id || null)) return;
     if (error) {
         animes = [];
         renderAnimes();
@@ -1242,19 +1331,23 @@ async function loadCatalog() {
     }
     animes = (data || []).map(anime => ({
         ...anime,
+        publication_status: anime.publication_status || "published",
         titleEnglish: anime.title,
         image: anime.image_url,
         banner: anime.banner_url || anime.image_url,
         episodes: episodeList(anime).length
     }));
+    const favoritesSyncError = currentUser ? await loadFavoritesFromAccount() : "";
+    if (requestUserId !== (currentUser?.id || null)) return;
     renderGenreControls();
     renderAnimes();
     renderRanking();
     renderProfileCollections();
+    renderContinueWatching();
     setHero(animes[0] || null);
     setStatus(
-        isAdmin ? "Sessao administrativa ativa." : currentUser ? "Conta conectada." : "",
-        isAdmin ? "success" : ""
+        favoritesSyncError || (isAdmin ? "Sessao administrativa ativa." : currentUser ? "Conta conectada." : ""),
+        favoritesSyncError ? "error" : isAdmin ? "success" : ""
     );
 }
 
@@ -1266,23 +1359,96 @@ function updateFavoriteCount() {
     elements.favoriteCount.textContent = favorites.size;
 }
 
-function toggleFavorite(id) {
+function saveFavoriteCache(userId, ids) {
+    try {
+        localStorage.setItem(`${FAVORITES_KEY}:${userId}`, JSON.stringify(ids));
+    } catch (error) {
+        console.error("Nao foi possivel salvar os favoritos neste navegador.", error);
+    }
+}
+
+async function loadFavoritesFromAccount() {
+    const userId = currentUser?.id;
+    if (!userId || !supabaseClient) return "";
+    const favoriteKey = `${FAVORITES_KEY}:${userId}`;
+    const localIds = readStorage(favoriteKey, []);
+    const validAnimeIds = new Set(animes
+        .filter(anime => isAdmin || anime.publication_status === "published")
+        .map(anime => String(anime.id)));
+    const localFavorites = [...new Set((Array.isArray(localIds) ? localIds : [])
+        .map(String)
+        .filter(id => validAnimeIds.has(id)))];
+    const { data, error } = await supabaseClient
+        .from("user_favorites")
+        .select("anime_id")
+        .eq("user_id", userId);
+    if (currentUser?.id !== userId) return "";
+    if (error) {
+        favorites = new Set(localFavorites);
+        updateFavoriteCount();
+        console.error("Falha ao carregar os favoritos sincronizados.", error);
+        return "Favoritos disponíveis neste navegador; não foi possível sincronizá-los com a conta.";
+    }
+
+    const accountFavorites = [...new Set((data || [])
+        .map(row => String(row.anime_id))
+        .filter(id => validAnimeIds.has(id)))];
+    const mergedFavorites = [...new Set([...accountFavorites, ...localFavorites])];
+    const favoritesToSync = localFavorites
+        .filter(id => !accountFavorites.includes(id))
+        .map(animeId => ({ user_id: userId, anime_id: animeId }));
+    let syncError = null;
+    if (favoritesToSync.length) {
+        const result = await supabaseClient
+            .from("user_favorites")
+            .upsert(favoritesToSync, { onConflict: "user_id,anime_id", ignoreDuplicates: true });
+        syncError = result.error;
+    }
+    if (currentUser?.id !== userId) return "";
+
+    favorites = new Set(mergedFavorites);
+    saveFavoriteCache(userId, mergedFavorites);
+    updateFavoriteCount();
+    if (syncError) {
+        console.error("Falha ao migrar favoritos locais para a conta.", syncError);
+        return "Alguns favoritos permanecem neste navegador e ainda não foram sincronizados.";
+    }
+    return "";
+}
+
+async function toggleFavorite(id) {
     if (!currentUser) {
         requestAccount("Entre ou crie uma conta para salvar seus favoritos.");
         return;
     }
+    const userId = currentUser.id;
     const key = String(id);
-    favorites.has(key) ? favorites.delete(key) : favorites.add(key);
-    try {
-        localStorage.setItem(`${FAVORITES_KEY}:${currentUser.id}`, JSON.stringify([...favorites]));
-    } catch (error) {
-        console.error("Nao foi possivel salvar os favoritos.", error);
-    }
+    const wasFavorite = favorites.has(key);
+    const previousFavorites = new Set(favorites);
+    wasFavorite ? favorites.delete(key) : favorites.add(key);
+    saveFavoriteCache(userId, [...favorites]);
     updateFavoriteCount();
     renderAnimes();
     renderRanking();
     updateHeroFavorite();
     renderProfileCollections();
+
+    const query = wasFavorite
+        ? supabaseClient.from("user_favorites").delete().eq("user_id", userId).eq("anime_id", key)
+        : supabaseClient.from("user_favorites").insert({ user_id: userId, anime_id: key });
+    const { error } = await query;
+    if (currentUser?.id !== userId) return;
+    if (error) {
+        favorites = previousFavorites;
+        saveFavoriteCache(userId, [...favorites]);
+        updateFavoriteCount();
+        renderAnimes();
+        renderRanking();
+        updateHeroFavorite();
+        renderProfileCollections();
+        setStatus("Não foi possível sincronizar o favorito. Confira a migração e as permissões do Supabase.", "error");
+        console.error("Falha ao sincronizar favorito.", error);
+    }
 }
 
 function filteredAnimes() {
@@ -1300,7 +1466,8 @@ function renderAnimes() {
             <div class="poster-wrap">
                 <img src="${escapeHtml(anime.image)}" alt="${escapeHtml(anime.title)}" loading="lazy">
                 <span class="card-score">★ ${Number(anime.score || 0).toFixed(1)}</span>
-                <button class="card-favorite ${isFavorite(anime.id) ? "active" : ""}" type="button" data-favorite="${escapeHtml(anime.id)}" aria-label="Adicionar aos favoritos">
+                ${isAdmin && anime.publication_status === "draft" ? '<span class="anime-card-draft">Rascunho</span>' : ""}
+                <button class="card-favorite ${isFavorite(anime.id) ? "active" : ""}" type="button" data-favorite="${escapeHtml(anime.id)}" aria-label="${isFavorite(anime.id) ? "Remover" : "Adicionar"} ${escapeHtml(anime.title)} ${isFavorite(anime.id) ? "dos" : "aos"} favoritos" aria-pressed="${isFavorite(anime.id)}">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z"/></svg>
                 </button>
             </div>
@@ -1336,6 +1503,11 @@ function updateHeroFavorite() {
     const hero = animes[0];
     heroButton.disabled = !hero;
     heroButton.classList.toggle("active", Boolean(hero && isFavorite(hero.id)));
+    heroButton.setAttribute("aria-pressed", String(Boolean(hero && isFavorite(hero.id))));
+    heroButton.setAttribute(
+        "aria-label",
+        hero ? `${isFavorite(hero.id) ? "Remover" : "Adicionar"} ${hero.title} ${isFavorite(hero.id) ? "dos" : "aos"} favoritos` : "Favorito indisponível"
+    );
 }
 
 function setHero(anime) {
@@ -1371,6 +1543,172 @@ async function deleteAnime(anime) {
     await loadCatalog();
 }
 
+async function publishAnime(anime) {
+    if (!isAdmin || !anime || anime.publication_status === "published") return;
+    const confirmed = await confirmAction({
+        title: "Publicar anime?",
+        message: `"${anime.title}" e os episódios publicados ficarão visíveis no catálogo.`,
+        confirmLabel: "Publicar"
+    });
+    if (!confirmed) return;
+    const { error } = await supabaseClient
+        .from("animes")
+        .update({ publication_status: "published" })
+        .eq("id", anime.id);
+    if (error) {
+        setStatus("Não foi possível publicar o anime. Confira as permissões e a migração do banco.", "error");
+        console.error("Falha ao publicar anime.", error);
+        return;
+    }
+    await loadCatalog();
+    const publishedAnime = animes.find(item => String(item.id) === String(anime.id));
+    if (publishedAnime) openAnimeModal(publishedAnime);
+}
+
+async function publishEpisode(episodeId) {
+    if (!isAdmin || !activeAnime) return;
+    const episode = episodeList(activeAnime).find(item => String(item.id) === String(episodeId));
+    if (!episode || episode.publication_status === "published") return;
+    const confirmed = await confirmAction({
+        title: "Publicar episódio?",
+        message: activeAnime.publication_status === "published"
+            ? `O episódio ${episode.episode_number} da temporada ${episode.season_number || 1} ficará visível para todos.`
+            : `O episódio será marcado como publicado, mas continuará privado até o anime "${activeAnime.title}" ser publicado.`,
+        confirmLabel: "Publicar"
+    });
+    if (!confirmed) return;
+    const animeId = activeAnime.id;
+    const { error } = await supabaseClient
+        .from("anime_episodes")
+        .update({ publication_status: "published" })
+        .eq("id", episode.id);
+    if (error) {
+        setStatus("Não foi possível publicar o episódio. Confira as permissões e a migração do banco.", "error");
+        console.error("Falha ao publicar episódio.", error);
+        return;
+    }
+    await loadCatalog();
+    const updatedAnime = animes.find(item => String(item.id) === String(animeId));
+    if (updatedAnime) openAnimeModal(updatedAnime);
+}
+
+function formatAuditValue(value) {
+    if (value === null || value === undefined || value === "") return "—";
+    if (Array.isArray(value)) return value.map(formatAuditValue).join(", ");
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+}
+
+function auditDetailsMarkup(entry) {
+    const before = entry.old_data || {};
+    const after = entry.new_data || {};
+    const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+        .filter(field => !["id", "anime_id", "created_at", "updated_at"].includes(field))
+        .filter(field => entry.operation !== "UPDATE" || JSON.stringify(before[field]) !== JSON.stringify(after[field]));
+    if (!fields.length) return "";
+
+    const fieldLabels = {
+        age_rating: "Classificação",
+        banner_url: "Banner",
+        episode_number: "Número do episódio",
+        format: "Formato",
+        genres: "Gêneros",
+        image_url: "Pôster",
+        publication_status: "Publicação",
+        season_number: "Temporada",
+        status: "Status",
+        synopsis: "Sinopse",
+        title: "Título",
+        video_url: "Link do vídeo",
+        year: "Ano"
+    };
+    return `<details class="admin-audit-details">
+        <summary>Ver dados (${fields.length})</summary>
+        <dl>${fields.map(field => {
+            const label = fieldLabels[field] || field.replace(/_/g, " ");
+            const oldValue = entry.operation === "INSERT" ? after[field] : before[field];
+            const newValue = entry.operation === "DELETE" ? before[field] : after[field];
+            const values = entry.operation === "INSERT"
+                ? `<span>Valor: ${escapeHtml(formatAuditValue(oldValue))}</span>`
+                : entry.operation === "DELETE"
+                    ? `<span>Valor: ${escapeHtml(formatAuditValue(newValue))}</span>`
+                    : `<span>Antes: ${escapeHtml(formatAuditValue(oldValue))}</span><span>Depois: ${escapeHtml(formatAuditValue(newValue))}</span>`;
+            return `<div><dt>${escapeHtml(label)}</dt><dd>${values}</dd></div>`;
+        }).join("")}</dl>
+    </details>`;
+}
+
+function renderAuditEntries(data, list, emptyMessage) {
+    if (!data?.length) {
+        list.innerHTML = `<li class="admin-audit-empty">${escapeHtml(emptyMessage)}</li>`;
+        return;
+    }
+
+    const actionLabels = { INSERT: "criado", UPDATE: "atualizado", DELETE: "removido" };
+    list.innerHTML = data.map(entry => {
+        const snapshot = entry.new_data || entry.old_data || {};
+        const entityName = entry.entity_type === "episode"
+            ? snapshot.title || `T${snapshot.season_number || 1} · Episódio ${snapshot.episode_number || ""}`
+            : snapshot.title || "Anime";
+        const entityLabel = entry.entity_type === "episode" ? "Episódio" : "Anime";
+        const action = actionLabels[entry.operation] || "alterado";
+        const date = new Date(entry.created_at);
+        const dateLabel = Number.isNaN(date.getTime())
+            ? ""
+            : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+        const actor = entry.actor_user_id === currentUser?.id ? "Você" : "Administrador";
+        return `<li class="admin-audit-item">
+            <div class="admin-audit-summary">
+                <span>${actor} ${action} ${entityLabel.toLowerCase()}: ${escapeHtml(entityName)}</span>
+                <time>${escapeHtml(dateLabel)}</time>
+            </div>
+            ${auditDetailsMarkup(entry)}
+        </li>`;
+    }).join("");
+}
+
+async function loadAnimeAudit(animeId) {
+    const generation = ++animeAuditRequestGeneration;
+    const list = elements.modalContent.querySelector("#animeAuditHistory");
+    if (!list || !isAdmin || !supabaseClient) return;
+    const { data, error } = await supabaseClient
+        .from("anime_change_log")
+        .select("actor_user_id,entity_type,operation,old_data,new_data,created_at")
+        .eq("anime_id", animeId)
+        .order("created_at", { ascending: false })
+        .limit(30);
+    if (generation !== animeAuditRequestGeneration || String(activeAnime?.id) !== String(animeId)) return;
+    if (error) {
+        list.innerHTML = '<li class="admin-audit-empty">Histórico indisponível. Execute a migração do Supabase.</li>';
+        console.error("Falha ao carregar o histórico administrativo.", error);
+        return;
+    }
+    renderAuditEntries(data, list, "Ainda não há alterações registradas.");
+}
+
+async function openAdminAuditHistory() {
+    if (!isAdmin || !supabaseClient) return;
+    const generation = ++globalAuditRequestGeneration;
+    const list = document.querySelector("#adminAuditEntries");
+    const status = document.querySelector("#adminAuditStatus");
+    list.innerHTML = "";
+    status.textContent = "Carregando histórico...";
+    adminAuditDialog.showModal();
+    const { data, error } = await supabaseClient
+        .from("anime_change_log")
+        .select("anime_id,actor_user_id,entity_type,operation,old_data,new_data,created_at")
+        .order("created_at", { ascending: false })
+        .limit(100);
+    if (generation !== globalAuditRequestGeneration || !adminAuditDialog.open) return;
+    if (error) {
+        status.textContent = "Histórico indisponível. Execute a migração atualizada do Supabase.";
+        console.error("Falha ao carregar o histórico administrativo global.", error);
+        return;
+    }
+    status.textContent = "";
+    renderAuditEntries(data, list, "Ainda não há alterações registradas.");
+}
+
 function openAnimeModal(anime) {
     if (!anime) return;
     activeAnime = anime;
@@ -1381,10 +1719,12 @@ function openAnimeModal(anime) {
             <img src="${escapeHtml(anime.image)}" alt="${escapeHtml(anime.title)}">
             <div class="modal-text">
                 <h2>${escapeHtml(anime.titleEnglish || anime.title)}</h2>
+                ${isAdmin ? `<span class="publication-label">${anime.publication_status === "published" ? "Publicado" : "Rascunho — pré-visualização"}</span>` : ""}
                 <div class="modal-meta">★ ${Number(anime.score || 0).toFixed(1)} · ${anime.year || "Ano nao informado"} · ${escapeHtml(anime.format || "TV")} · ${escapeHtml(animeStatusLabel(anime.status))} · ${escapeHtml(anime.age_rating || "Classificação livre")} · ${episodes.length} episodios</div>
                 <p>${escapeHtml(anime.synopsis || "Descricao indisponivel.")}</p>
                 ${anime.genres?.length ? `<p class="anime-genres">${anime.genres.map(genre => `<span>${escapeHtml(genre)}</span>`).join("")}</p>` : ""}
                 ${isAdmin ? '<button class="small-action" type="button" data-edit-anime>Editar informações do anime</button>' : ""}
+                ${isAdmin && anime.publication_status !== "published" ? '<button class="primary-button publish-anime-button" type="button" data-publish-anime>Publicar anime</button>' : ""}
                 <div class="episode-heading">
                     <h3>Temporadas e episodios</h3>
                     ${isAdmin ? '<button class="small-action" type="button" data-add-episode>+ Adicionar episodio</button>' : ""}
@@ -1398,14 +1738,15 @@ function openAnimeModal(anime) {
                             <li>
                                 <button class="episode-play" type="button" data-play-episode="${index}">
                                     <span class="episode-number">${String(episode.episode_number).padStart(2, "0")}</span>
-                                    <span>${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</span>
+                                    <span>${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}${isAdmin && episode.publication_status === "draft" ? ' <small class="publication-label">Rascunho</small>' : ""}</span>
                                     <span class="episode-play-icon">▶</span>
                                 </button>
-                                ${isAdmin ? `<button class="episode-edit" type="button" data-edit-episode="${escapeHtml(episode.id)}" aria-label="Editar episodio ${episode.episode_number}">Editar</button><button class="episode-delete" type="button" data-delete-episode="${escapeHtml(episode.id)}" aria-label="Remover episodio ${episode.episode_number}">×</button>` : ""}
+                                ${isAdmin ? `${episode.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-episode="${escapeHtml(episode.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-episode="${escapeHtml(episode.id)}" aria-label="Editar episodio ${episode.episode_number}">Editar</button><button class="episode-delete" type="button" data-delete-episode="${escapeHtml(episode.id)}" aria-label="Remover episodio ${episode.episode_number}">×</button>` : ""}
                             </li>
                         `).join("")}</ol>
                     </section>
                 `).join("") : '<p class="field-hint">Nenhum episodio cadastrado.</p>'}
+                ${isAdmin ? '<section class="admin-audit"><h3>Histórico de alterações</h3><ol class="admin-audit-list" id="animeAuditHistory"><li class="admin-audit-empty">Carregando histórico…</li></ol></section>' : ""}
                 ${isAdmin ? '<button class="danger-button" type="button" data-delete-anime>Remover anime</button>' : ""}
             </div>
         </div>
@@ -1413,6 +1754,7 @@ function openAnimeModal(anime) {
     const banner = elements.modalContent.querySelector(".modal-banner");
     banner.style.backgroundImage = `linear-gradient(90deg, rgba(9,9,15,.15), rgba(9,9,15,.55)), url("${anime.banner || anime.image}")`;
     if (!elements.modal.open) elements.modal.showModal();
+    if (isAdmin) void loadAnimeAudit(anime.id);
 }
 
 async function addEpisode(anime, episode = null) {
@@ -1435,6 +1777,7 @@ async function addEpisode(anime, episode = null) {
         form.elements.episode_number.value = episode.episode_number;
         form.elements.title.value = episode.title || "";
         form.elements.provider.value = episode.provider || "direct";
+        form.elements.publication_status.value = episode.publication_status || "published";
         form.elements.video_url.value = episode.video_url || "";
         episodeDialog.querySelector("#episodeFormTitle").textContent = "Editar episodio";
     } else {
@@ -1727,7 +2070,11 @@ bulkEpisodesFile.addEventListener("change", async event => {
         } else {
             records = parseCsvRows(content);
         }
-        preparedBulkEpisodes = prepareBulkEpisodes(records, anime);
+        const publicationStatus = document.querySelector("#bulkEpisodePublicationStatus").value;
+        preparedBulkEpisodes = prepareBulkEpisodes(records, anime).map(episode => ({
+            ...episode,
+            publication_status: publicationStatus
+        }));
         bulkImportAnimeId = String(animeId);
         const episodeCount = preparedBulkEpisodes.length;
         const episodeNoun = episodeCount === 1 ? "episódio" : "episódios";
@@ -1753,7 +2100,12 @@ bulkImportButton.addEventListener("click", async () => {
     bulkImportButton.disabled = true;
     bulkImportStatus.textContent = "Importando episódios…";
     try {
-        const { error } = await supabaseClient.from("anime_episodes").insert(preparedBulkEpisodes);
+        const publicationStatus = document.querySelector("#bulkEpisodePublicationStatus").value;
+        const episodesToInsert = preparedBulkEpisodes.map(episode => ({
+            ...episode,
+            publication_status: publicationStatus
+        }));
+        const { error } = await supabaseClient.from("anime_episodes").insert(episodesToInsert);
         if (error) throw error;
     } catch (error) {
         bulkImportButton.disabled = false;
@@ -1805,7 +2157,8 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
         episode_number: Number(data.get("episode_number")),
         title: String(data.get("title")).trim(),
         video_url: embedUrl || videoUrl,
-        provider
+        provider,
+        publication_status: String(data.get("publication_status"))
     };
     const query = form.dataset.episodeId
         ? supabaseClient.from("anime_episodes").update(episode).eq("id", form.dataset.episodeId)
@@ -1851,6 +2204,101 @@ function savedProgressKey(episode) {
     return `${PROGRESS_KEY}:${currentUser?.id || "guest"}:${episode.id}`;
 }
 
+function updateWatchHistoryProgress(episode, position, duration) {
+    const anime = activeAnime || animes.find(item => String(item.id) === String(episode.anime_id));
+    if (!anime) return;
+    const now = new Date().toISOString();
+    const existing = watchHistory.find(item => String(item.episode_id) === String(episode.id));
+    const completed = Number.isFinite(duration) && duration > 0 && position >= duration - 5;
+    if (existing) {
+        existing.position_seconds = position;
+        existing.duration_seconds = Number.isFinite(duration) && duration > 0 ? duration : null;
+        existing.completed = completed;
+        existing.last_watched_at = now;
+    } else {
+        watchHistory.unshift({
+            episode_id: episode.id,
+            last_watched_at: now,
+            position_seconds: position,
+            duration_seconds: Number.isFinite(duration) && duration > 0 ? duration : null,
+            completed,
+            episode: {
+                ...episode,
+                anime: { id: anime.id, title: anime.title, image_url: anime.image_url }
+            }
+        });
+    }
+    watchHistory.sort((a, b) => new Date(b.last_watched_at) - new Date(a.last_watched_at));
+    watchHistory = watchHistory.slice(0, 100);
+    renderContinueWatching();
+    if (profileDialog.open) renderProfileCollections();
+}
+
+function saveEpisodeProgress(episode, position, duration, force = false) {
+    const currentPosition = Number(position);
+    const currentDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
+        ? Number(duration)
+        : null;
+    if (!episode || episode.provider && episode.provider !== "direct" || !Number.isFinite(currentPosition) || currentPosition < 1) {
+        return Promise.resolve();
+    }
+
+    const now = Date.now();
+    if (force || now - lastProgressLocalSaveAt >= 5000) {
+        try {
+            localStorage.setItem(savedProgressKey(episode), JSON.stringify(currentPosition));
+        } catch (error) {
+            console.error("Nao foi possivel salvar o progresso local do episodio.", error);
+        }
+        lastProgressLocalSaveAt = now;
+    }
+
+    if (!currentUser || !supabaseClient) return Promise.resolve();
+    if (!force && now - lastProgressSyncAt < 15000) return Promise.resolve();
+    lastProgressSyncAt = now;
+    updateWatchHistoryProgress(episode, currentPosition, currentDuration || NaN);
+    const userId = currentUser.id;
+    const request = progressSyncQueue.then(async () => {
+        if (currentUser?.id !== userId) return;
+        const { error } = await supabaseClient.rpc("record_episode_progress", {
+            p_episode_id: episode.id,
+            p_position_seconds: currentPosition,
+            p_duration_seconds: currentDuration
+        });
+        if (currentUser?.id !== userId) return;
+        if (error) {
+            console.error("Falha ao sincronizar o progresso do episodio.", error);
+            document.querySelector("#playerMessage").textContent =
+                "Progresso salvo neste navegador, mas não sincronizado com a conta.";
+            return;
+        }
+    });
+    progressSyncQueue = request.catch(error => {
+        console.error("Falha inesperada ao sincronizar o progresso do episodio.", error);
+        document.querySelector("#playerMessage").textContent =
+            "Progresso salvo neste navegador, mas não sincronizado com a conta.";
+    });
+    return progressSyncQueue;
+}
+
+async function loadSavedEpisodeProgress(episode) {
+    const localProgress = Number(readStorage(savedProgressKey(episode), 0)) || 0;
+    if (!currentUser || !supabaseClient) return localProgress;
+    const userId = currentUser.id;
+    const { data, error } = await supabaseClient
+        .from("watch_history")
+        .select("position_seconds,completed")
+        .eq("episode_id", episode.id)
+        .maybeSingle();
+    if (currentUser?.id !== userId) return localProgress;
+    if (error) {
+        console.error("Falha ao carregar o progresso sincronizado.", error);
+        return localProgress;
+    }
+    if (data?.completed) return 0;
+    return Math.max(localProgress, Number(data?.position_seconds) || 0);
+}
+
 function syncPlayerNavigation() {
     const episodes = episodeList(activeAnime);
     document.querySelector("#previousEpisode").disabled = activeEpisodeIndex <= 0;
@@ -1858,11 +2306,31 @@ function syncPlayerNavigation() {
     document.querySelector("#playerEpisodeSelect").value = String(activeEpisodeIndex);
 }
 
+function openEpisodePlayer(anime, episodeId) {
+    const episodes = episodeList(anime);
+    const episodeIndex = episodes.findIndex(episode => String(episode.id) === String(episodeId));
+    if (episodeIndex < 0) return;
+    activeAnime = anime;
+    if (elements.modal.open) elements.modal.close();
+    reopenAnimeAfterPlayer = true;
+    document.querySelector("#playerEpisodeSelect").innerHTML = episodes.map((episode, index) =>
+        `<option value="${index}">T${episode.season_number || 1} · ${episode.episode_number}. ${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</option>`
+    ).join("");
+    playerDialog.showModal();
+    playEpisode(episodeIndex, true);
+}
+
 function playEpisode(index, autoplay) {
     const episodes = episodeList(activeAnime);
     if (index < 0 || index >= episodes.length) return;
-    activeEpisodeIndex = index;
     const episode = episodes[index];
+    const video = document.querySelector("#animeVideo");
+    if (activePlayingEpisode && String(activePlayingEpisode.id) !== String(episode.id)) {
+        void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true);
+    }
+    activePlayingEpisode = episode;
+    activeEpisodeIndex = index;
+    lastProgressSyncAt = 0;
     recordEpisodeView(episode).catch(error => {
         console.error("Falha inesperada ao salvar o histórico.", error);
         if (profileDialog.open) {
@@ -1870,7 +2338,6 @@ function playEpisode(index, autoplay) {
                 "Não foi possível salvar o histórico deste episódio.";
         }
     });
-    const video = document.querySelector("#animeVideo");
     const embed = document.querySelector("#episodeEmbed");
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
@@ -1900,16 +2367,21 @@ function playEpisode(index, autoplay) {
     } else {
         video.src = episode.video_url;
         video.load();
-        video.onloadedmetadata = () => {
-            const progress = Number(readStorage(savedProgressKey(episode), 0));
+        video.onloadedmetadata = async () => {
+            const progress = await loadSavedEpisodeProgress(episode);
+            if (String(episodeList(activeAnime)[activeEpisodeIndex]?.id) !== String(episode.id)) return;
             if (progress > 5 && (!video.duration || progress < video.duration - 5)) video.currentTime = progress;
         };
         video.onerror = () => {
             document.querySelector("#playerMessage").textContent = "Nao foi possivel carregar este video. Verifique o link, o formato MP4/WebM e as permissoes do servidor.";
         };
         video.onended = () => {
-            if (activeEpisodeIndex < episodes.length - 1) playEpisode(activeEpisodeIndex + 1, true);
-            else document.querySelector("#playerMessage").textContent = "Voce chegou ao ultimo episodio.";
+            if (activeEpisodeIndex < episodes.length - 1) {
+                playEpisode(activeEpisodeIndex + 1, true);
+            } else {
+                void saveEpisodeProgress(episode, video.currentTime, video.duration, true);
+                document.querySelector("#playerMessage").textContent = "Voce chegou ao ultimo episodio.";
+            }
         };
     }
     syncPlayerNavigation();
@@ -1924,11 +2396,7 @@ function playEpisode(index, autoplay) {
 document.querySelector("#animeVideo").addEventListener("timeupdate", event => {
     const episode = episodeList(activeAnime || {})[activeEpisodeIndex];
     if (!episode || event.currentTarget.currentTime < 1) return;
-    try {
-        localStorage.setItem(savedProgressKey(episode), JSON.stringify(event.currentTarget.currentTime));
-    } catch (error) {
-        console.error("Nao foi possivel salvar o progresso do episodio.", error);
-    }
+    void saveEpisodeProgress(episode, event.currentTarget.currentTime, event.currentTarget.duration);
 });
 
 document.querySelector("#animeVideo").addEventListener("error", () => {
@@ -1945,12 +2413,16 @@ document.querySelector("#nextEpisode").addEventListener("click", () => playEpiso
 playerDialog.addEventListener("close", () => {
     const video = document.querySelector("#animeVideo");
     const embed = document.querySelector("#episodeEmbed");
+    if (activePlayingEpisode) {
+        void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true);
+    }
     video.pause();
     video.hidden = false;
     document.querySelector("#playbackRateLabel").hidden = false;
     video.removeAttribute("src");
     video.load();
     embed.removeAttribute("src");
+    activePlayingEpisode = null;
     embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
     reopenAnimeAfterPlayer = false;
@@ -1975,7 +2447,11 @@ document.querySelector("#genreList").addEventListener("click", event => {
     const button = event.target.closest(".genre");
     if (!button) return;
     activeGenre = button.dataset.genre;
-    document.querySelectorAll(".genre").forEach(item => item.classList.toggle("active", item === button));
+    document.querySelectorAll(".genre").forEach(item => {
+        const selected = item === button;
+        item.classList.toggle("active", selected);
+        item.setAttribute("aria-pressed", String(selected));
+    });
     renderAnimes();
 });
 
@@ -1991,9 +2467,12 @@ elements.grid.addEventListener("click", event => {
 });
 
 elements.grid.addEventListener("keydown", event => {
-    if (event.key !== "Enter") return;
+    if (!["Enter", " "].includes(event.key) || event.target.closest("button")) return;
     const card = event.target.closest("[data-id]");
-    if (card) openAnimeModal(animes.find(anime => String(anime.id) === card.dataset.id));
+    if (card) {
+        event.preventDefault();
+        openAnimeModal(animes.find(anime => String(anime.id) === card.dataset.id));
+    }
 });
 
 elements.ranking.addEventListener("click", event => {
@@ -2001,18 +2480,23 @@ elements.ranking.addEventListener("click", event => {
     if (card) openAnimeModal(animes.find(anime => String(anime.id) === card.dataset.id));
 });
 
+elements.ranking.addEventListener("keydown", event => {
+    if (!["Enter", " "].includes(event.key)) return;
+    const card = event.target.closest("[data-id]");
+    if (card) {
+        event.preventDefault();
+        openAnimeModal(animes.find(anime => String(anime.id) === card.dataset.id));
+    }
+});
+
 document.querySelector("#modalClose").addEventListener("click", () => elements.modal.close());
+adminAuditButton.addEventListener("click", openAdminAuditHistory);
 elements.modal.addEventListener("click", async event => {
     const playButton = event.target.closest("[data-play-episode]");
     if (playButton) {
-        activeAnime = animes.find(anime => anime.id === activeAnime.id);
-        elements.modal.close();
-        reopenAnimeAfterPlayer = true;
         const episodes = episodeList(activeAnime);
-        const selector = document.querySelector("#playerEpisodeSelect");
-        selector.innerHTML = episodes.map((episode, index) => `<option value="${index}">T${episode.season_number || 1} · ${episode.episode_number}. ${escapeHtml(episode.title || `Episodio ${episode.episode_number}`)}</option>`).join("");
-        playerDialog.showModal();
-        playEpisode(Number(playButton.dataset.playEpisode), true);
+        const episode = episodes[Number(playButton.dataset.playEpisode)];
+        if (episode) openEpisodePlayer(activeAnime, episode.id);
         return;
     }
     if (event.target.closest("[data-add-episode]")) {
@@ -2026,6 +2510,15 @@ elements.modal.addEventListener("click", async event => {
     const editEpisodeButton = event.target.closest("[data-edit-episode]");
     if (editEpisodeButton) {
         await editEpisode(editEpisodeButton.dataset.editEpisode);
+        return;
+    }
+    if (event.target.closest("[data-publish-anime]")) {
+        await publishAnime(activeAnime);
+        return;
+    }
+    const publishEpisodeButton = event.target.closest("[data-publish-episode]");
+    if (publishEpisodeButton) {
+        await publishEpisode(publishEpisodeButton.dataset.publishEpisode);
         return;
     }
     const deleteEpisodeButton = event.target.closest("[data-delete-episode]");
@@ -2053,6 +2546,12 @@ document.querySelector("#heroFavorite").addEventListener("click", () => {
     if (animes[0]) toggleFavorite(animes[0].id);
 });
 document.querySelector("#watchButton").addEventListener("click", () => openAnimeModal(animes[0]));
+document.querySelector("#continueButton").addEventListener("click", event => {
+    const historyEntry = watchHistory.find(item => String(item.episode_id) === event.currentTarget.dataset.episodeId);
+    const animeId = historyEntry?.episode?.anime?.id;
+    const anime = animes.find(item => String(item.id) === String(animeId));
+    if (anime && historyEntry) openEpisodePlayer(anime, historyEntry.episode_id);
+});
 
 async function initialize() {
     if (localStorage.getItem("reis-anime-theme") === "light") document.body.classList.add("light");
