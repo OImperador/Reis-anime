@@ -460,9 +460,49 @@ button, a { -webkit-tap-highlight-color: transparent; }
     color: var(--text);
     font: inherit;
 }
-.anime-form input:focus, .anime-form select:focus, .anime-form textarea:focus { border-color: var(--accent); }
+.anime-form input:focus, .anime-form select:focus, .anime-form textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 61, 110, .14);
+}
 .anime-form select option { padding: 5px; }
-.anime-form textarea { resize: vertical; }
+.anime-form textarea {
+    min-height: 100px;
+    resize: vertical;
+    scrollbar-color: var(--accent) var(--surface-2);
+    scrollbar-width: thin;
+}
+.anime-form select[multiple] {
+    scrollbar-color: var(--accent) var(--surface-2);
+    scrollbar-width: thin;
+}
+.anime-form textarea::-webkit-scrollbar,
+.anime-form select[multiple]::-webkit-scrollbar,
+.episode-list::-webkit-scrollbar { width: 10px; }
+.anime-form textarea::-webkit-scrollbar-track,
+.anime-form select[multiple]::-webkit-scrollbar-track,
+.episode-list::-webkit-scrollbar-track {
+    border-radius: 8px;
+    background: var(--surface-2);
+}
+.anime-form textarea::-webkit-scrollbar-thumb,
+.anime-form select[multiple]::-webkit-scrollbar-thumb,
+.episode-list::-webkit-scrollbar-thumb {
+    border: 2px solid var(--surface-2);
+    border-radius: 8px;
+    background: linear-gradient(180deg, var(--accent), var(--accent-2));
+}
+.anime-form textarea::-webkit-resizer {
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: linear-gradient(135deg, var(--surface-2) 45%, var(--accent) 46%, var(--accent) 58%, var(--surface-2) 59%);
+}
+.anime-form input[type="number"]::-webkit-inner-spin-button,
+.anime-form input[type="number"]::-webkit-outer-spin-button {
+    margin-left: 6px;
+    cursor: pointer;
+    opacity: 1;
+    filter: invert(42%) sepia(75%) saturate(2600%) hue-rotate(310deg) brightness(102%) contrast(103%);
+}
 .anime-form .form-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .field-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
 .form-message { margin: 0; color: var(--accent); font-size: 13px; }
