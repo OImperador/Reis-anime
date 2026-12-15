@@ -13,18 +13,40 @@ create table if not exists public.animes (
     synopsis text not null default '',
     image_url text not null check (image_url ~* '^https?://'),
     banner_url text check (banner_url is null or banner_url ~* '^https?://'),
+    status text not null default 'completed',
+    format text not null default 'TV',
+    age_rating text not null default '',
     created_at timestamptz not null default now()
 );
 
 create table if not exists public.anime_episodes (
     id uuid primary key default gen_random_uuid(),
     anime_id uuid not null references public.animes(id) on delete cascade,
+    season_number integer not null default 1,
     episode_number integer not null check (episode_number > 0),
     title text not null default '',
     video_url text not null check (video_url ~* '^https?://'),
+    provider text not null default 'direct',
     created_at timestamptz not null default now(),
-    unique (anime_id, episode_number)
+    unique (anime_id, season_number, episode_number)
 );
+
+alter table public.animes add column if not exists status text not null default 'completed';
+alter table public.animes add column if not exists format text not null default 'TV';
+alter table public.animes add column if not exists age_rating text not null default '';
+alter table public.anime_episodes add column if not exists season_number integer not null default 1;
+alter table public.anime_episodes add column if not exists provider text not null default 'direct';
+
+alter table public.anime_episodes drop constraint if exists anime_episodes_anime_id_episode_number_key;
+alter table public.anime_episodes drop constraint if exists anime_episodes_anime_id_season_number_episode_number_key;
+alter table public.anime_episodes add constraint anime_episodes_anime_id_season_number_episode_number_key
+    unique (anime_id, season_number, episode_number);
+alter table public.anime_episodes drop constraint if exists anime_episodes_season_number_check;
+alter table public.anime_episodes add constraint anime_episodes_season_number_check
+    check (season_number > 0);
+alter table public.anime_episodes drop constraint if exists anime_episodes_provider_check;
+alter table public.anime_episodes add constraint anime_episodes_provider_check
+    check (provider in ('direct', 'google_drive', 'embed'));
 
 alter table public.site_admins enable row level security;
 alter table public.animes enable row level security;
