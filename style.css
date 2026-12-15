@@ -649,6 +649,60 @@ button, a { -webkit-tap-highlight-color: transparent; }
     scrollbar-color: var(--accent) var(--surface-2);
     scrollbar-width: thin;
 }
+.metadata-lookup { display: grid; justify-items: start; gap: 8px; }
+.metadata-search-button {
+    height: 40px;
+    border-color: var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px;
+}
+.metadata-search-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.metadata-search-button:disabled { opacity: .6; cursor: wait; }
+.metadata-results {
+    width: 100%;
+    display: grid;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+.metadata-results[hidden] { display: none; }
+.metadata-result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+.metadata-result:hover, .metadata-result:focus-visible { border-color: var(--accent); outline: none; }
+.metadata-result strong { font-size: 12px; }
+.metadata-result span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.bulk-import-panel {
+    display: grid;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 12px;
+    background: var(--surface-2);
+}
+.bulk-import-panel[hidden] { display: none; }
+.bulk-import-panel summary { color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; }
+.bulk-import-panel[open] summary { margin-bottom: 2px; color: var(--accent); }
+.bulk-import-panel > p { margin: 0; }
+.bulk-import-status { margin: 0; color: var(--muted); font-size: 12px; }
+.bulk-import-status:empty { display: none; }
+.bulk-import-panel .secondary-button { justify-self: start; height: 40px; border-color: var(--line); background: var(--surface); color: var(--text); font-size: 12px; }
+.bulk-import-panel .secondary-button:disabled { opacity: .5; cursor: not-allowed; }
+.link-status[data-kind="success"] { color: #42c98b; }
+.link-status[data-kind="warning"] { color: #e6a23c; }
+.link-status[data-kind="error"] { color: var(--accent); }
 .anime-form textarea::-webkit-scrollbar,
 .anime-form select[multiple]::-webkit-scrollbar,
 .episode-list::-webkit-scrollbar { width: 10px; }
