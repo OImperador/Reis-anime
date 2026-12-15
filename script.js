@@ -69,15 +69,17 @@ function setStatus(message, kind) {
     status.hidden = !message;
 }
 
-function createDialog(className, content) {
+function createDialog(className, content, closeOnBackdrop = true) {
     const dialog = document.createElement("dialog");
     dialog.className = `anime-modal ${className}`;
     dialog.innerHTML = content;
     document.body.append(dialog);
     dialog.querySelector(".modal-close").addEventListener("click", () => dialog.close());
-    dialog.addEventListener("click", event => {
-        if (event.target === dialog) dialog.close();
-    });
+    if (closeOnBackdrop) {
+        dialog.addEventListener("click", event => {
+            if (event.target === dialog) dialog.close();
+        });
+    }
     return dialog;
 }
 
@@ -109,7 +111,7 @@ function setupAdminAccess() {
                 <button class="secondary-button" type="submit" name="action" value="signup">Criar conta</button>
             </div>
         </form>
-    `);
+    `, false);
     accountDialog = loginDialog;
 
     passwordRecoveryDialog = createDialog("form-modal login-modal", `
@@ -126,7 +128,7 @@ function setupAdminAccess() {
             <p class="form-message" aria-live="polite"></p>
             <button class="primary-button" type="submit">Salvar nova senha</button>
         </form>
-    `);
+    `, false);
 
     loginDialog.querySelector("#forgotPasswordButton").addEventListener("click", async () => {
         const emailInput = loginDialog.querySelector('input[name="email"]');
