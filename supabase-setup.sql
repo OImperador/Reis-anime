@@ -33,6 +33,17 @@ create table if not exists public.anime_episodes (
     unique (anime_id, season_number, episode_number)
 );
 
+create table if not exists public.anime_season_embeds (
+    id uuid primary key default gen_random_uuid(),
+    anime_id uuid not null references public.animes(id) on delete cascade,
+    season_number integer not null check (season_number > 0),
+    iframe_url text not null check (iframe_url ~* '^https://([a-z0-9-]+\.)*embedmovies\.org(/|[?#]|$)'),
+    publication_status text not null default 'draft',
+    created_at timestamptz not null default now(),
+    unique (anime_id, season_number),
+    check (publication_status in ('draft', 'published'))
+);
+
 create table if not exists public.profiles (
     user_id uuid primary key references auth.users(id) on delete cascade,
     display_name text not null default '' check (char_length(display_name) <= 40),
@@ -62,7 +73,7 @@ create table if not exists public.anime_change_log (
     id bigint generated always as identity primary key,
     actor_user_id uuid references auth.users(id) on delete set null,
     anime_id uuid not null,
-    entity_type text not null check (entity_type in ('anime', 'episode')),
+    entity_type text not null check (entity_type in ('anime', 'episode', 'season')),
     entity_id uuid not null,
     operation text not null check (operation in ('INSERT', 'UPDATE', 'DELETE')),
     old_data jsonb,
@@ -76,6 +87,10 @@ create index if not exists user_favorites_user_created_idx
     on public.user_favorites (user_id, created_at desc);
 create index if not exists anime_change_log_anime_created_idx
     on public.anime_change_log (anime_id, created_at desc);
+
+alter table public.anime_change_log drop constraint if exists anime_change_log_entity_type_check;
+alter table public.anime_change_log add constraint anime_change_log_entity_type_check
+    check (entity_type in ('anime', 'episode', 'season'));
 
 alter table public.animes add column if not exists status text not null default 'completed';
 alter table public.animes add column if not exists format text not null default 'TV';
@@ -104,7 +119,13 @@ alter table public.anime_episodes add constraint anime_episodes_season_number_ch
     check (season_number > 0);
 alter table public.anime_episodes drop constraint if exists anime_episodes_provider_check;
 alter table public.anime_episodes add constraint anime_episodes_provider_check
-    check (provider in ('direct', 'google_drive', 'embed', 'telegram'));
+    check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies'));
+alter table public.anime_episodes drop constraint if exists anime_episodes_embedmovies_url_check;
+alter table public.anime_episodes add constraint anime_episodes_embedmovies_url_check
+    check (
+        provider <> 'embedmovies'
+        or video_url ~* '^https://([a-z0-9-]+\.)*embedmovies\.org(/|[?#]|$)'
+    );
 alter table public.animes drop constraint if exists animes_publication_status_check;
 alter table public.animes add constraint animes_publication_status_check
     check (publication_status in ('draft', 'published'));
@@ -121,14 +142,16 @@ alter table public.watch_history add constraint watch_history_duration_seconds_c
 alter table public.site_admins enable row level security;
 alter table public.animes enable row level security;
 alter table public.anime_episodes enable row level security;
+alter table public.anime_season_embeds enable row level security;
 alter table public.profiles enable row level security;
 alter table public.watch_history enable row level security;
 alter table public.user_favorites enable row level security;
 alter table public.anime_change_log enable row level security;
 
 revoke all on public.site_admins from public, anon, authenticated;
-grant select on public.animes, public.anime_episodes to anon, authenticated;
-grant insert, update, delete on public.animes, public.anime_episodes to authenticated;
+revoke all on public.anime_season_embeds from public, anon, authenticated;
+grant select on public.animes, public.anime_episodes, public.anime_season_embeds to anon, authenticated;
+grant insert, update, delete on public.animes, public.anime_episodes, public.anime_season_embeds to authenticated;
 revoke all on public.profiles, public.watch_history from public, anon, authenticated;
 grant select, insert, update on public.profiles to authenticated;
 grant select on public.watch_history to authenticated;
@@ -284,7 +307,11 @@ begin
     values (
         auth.uid(),
         changed_anime_id,
-        case when tg_table_name = 'animes' then 'anime' else 'episode' end,
+        case
+            when tg_table_name = 'animes' then 'anime'
+            when tg_table_name = 'anime_episodes' then 'episode'
+            else 'season'
+        end,
         changed_entity_id,
         tg_op,
         case when tg_op = 'INSERT' then null else to_jsonb(old) end,
@@ -308,6 +335,11 @@ create trigger animes_change_log
 drop trigger if exists anime_episodes_change_log on public.anime_episodes;
 create trigger anime_episodes_change_log
     after insert or update or delete on public.anime_episodes
+    for each row execute function public.log_anime_change();
+
+drop trigger if exists anime_season_embeds_change_log on public.anime_season_embeds;
+create trigger anime_season_embeds_change_log
+    after insert or update or delete on public.anime_season_embeds
     for each row execute function public.log_anime_change();
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -432,6 +464,45 @@ create policy "Admins can update episodes"
 drop policy if exists "Admins can delete episodes" on public.anime_episodes;
 create policy "Admins can delete episodes"
     on public.anime_episodes for delete
+    to authenticated
+    using (public.is_site_admin());
+
+drop policy if exists "Public can read published season embeds" on public.anime_season_embeds;
+create policy "Public can read published season embeds"
+    on public.anime_season_embeds for select
+    to anon, authenticated
+    using (
+        publication_status = 'published'
+        and exists (
+            select 1
+            from public.animes as anime
+            where anime.id = public.anime_season_embeds.anime_id
+              and anime.publication_status = 'published'
+        )
+    );
+
+drop policy if exists "Admins can read all season embeds" on public.anime_season_embeds;
+create policy "Admins can read all season embeds"
+    on public.anime_season_embeds for select
+    to authenticated
+    using (public.is_site_admin());
+
+drop policy if exists "Admins can insert season embeds" on public.anime_season_embeds;
+create policy "Admins can insert season embeds"
+    on public.anime_season_embeds for insert
+    to authenticated
+    with check (public.is_site_admin());
+
+drop policy if exists "Admins can update season embeds" on public.anime_season_embeds;
+create policy "Admins can update season embeds"
+    on public.anime_season_embeds for update
+    to authenticated
+    using (public.is_site_admin())
+    with check (public.is_site_admin());
+
+drop policy if exists "Admins can delete season embeds" on public.anime_season_embeds;
+create policy "Admins can delete season embeds"
+    on public.anime_season_embeds for delete
     to authenticated
     using (public.is_site_admin());
 
