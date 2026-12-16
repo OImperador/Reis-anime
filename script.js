@@ -2324,7 +2324,12 @@ seasonEmbedDialog.querySelector("#seasonEmbedForm").addEventListener("submit", a
         : supabaseClient.from("anime_season_embeds").insert(seasonEmbed);
     const { error } = await query;
     if (error) {
-        message.textContent = "Não foi possível salvar. Verifique se já existe um iframe para essa temporada e execute o SQL atualizado.";
+        const errorDetails = [error.code, error.message].filter(Boolean).join(" — ");
+        message.textContent = error.code === "23505"
+            ? "Já existe um iframe cadastrado para essa temporada. Edite o iframe existente ou escolha outra temporada."
+            : error.code === "23514"
+                ? `O banco rejeitou o endereço ou os dados. Execute novamente o supabase-setup.sql atualizado. ${errorDetails}`
+                : `Não foi possível salvar o iframe. ${errorDetails || "Confira as permissões e a configuração do Supabase."}`;
         console.error("Falha ao salvar iframe da temporada.", error);
         return;
     }
