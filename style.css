@@ -1094,8 +1094,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .player-modal iframe[hidden], .player-modal video[hidden] { display: none; }
 .player-message { min-height: 18px; margin: 0; color: var(--accent); font-size: 13px; }
 .player-toolbar { display: flex; flex-wrap: wrap; gap: 14px; }
-.player-open-link { align-self: end; min-height: 38px; text-decoration: none; }
-.player-open-link[hidden] { display: none; }
 .player-select-label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
 .player-select-label select {
     min-width: 120px;
@@ -1185,7 +1183,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .player-toolbar { gap: 8px; }
     .player-select-label { flex: 1 1 150px; }
     .player-select-label select { width: 100%; }
-    .player-open-link { width: 100%; justify-content: center; }
     .player-navigation { gap: 8px; }
     .player-navigation button { min-width: 0; flex: 1; padding: 0 8px; font-size: 11px; }
 }
