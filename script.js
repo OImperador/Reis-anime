@@ -765,6 +765,7 @@ const playerDialog = createDialog("player-modal", `
                     <option value="2">2x</option>
                 </select>
             </label>
+            <a class="secondary-button player-open-link" id="playerOpenLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Abrir video em outra aba</a>
         </div>
         <div class="player-navigation">
             <button class="secondary-button" id="previousEpisode" type="button">← Episodio anterior</button>
@@ -2342,6 +2343,9 @@ function playEpisode(index, autoplay) {
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
     document.querySelector("#playerMessage").textContent = "";
+    const openLink = document.querySelector("#playerOpenLink");
+    openLink.hidden = true;
+    openLink.removeAttribute("href");
     video.pause();
     video.onloadedmetadata = null;
     video.onerror = null;
@@ -2361,6 +2365,10 @@ function playEpisode(index, autoplay) {
             embed.src = embedUrl;
             embed.hidden = false;
             document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
+            openLink.href = episode.provider === "google_drive"
+                ? googleDrivePreviewUrl(episode.video_url)
+                : safeEmbedUrl(episode.video_url);
+            openLink.hidden = false;
         }
         video.removeAttribute("src");
         video.load();
@@ -2422,6 +2430,7 @@ playerDialog.addEventListener("close", () => {
     video.removeAttribute("src");
     video.load();
     embed.removeAttribute("src");
+    document.querySelector("#playerOpenLink").hidden = true;
     activePlayingEpisode = null;
     embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
