@@ -3,13 +3,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const [indexHtml, configSource, scriptSource, styleSource, setupSql, checkSql] = await Promise.all([
+const [indexHtml, configSource, scriptSource, styleSource, setupSql, checkSql, jikanFunction, supabaseConfig] = await Promise.all([
     readFile(join(root, "index.html"), "utf8"),
     readFile(join(root, "supabase-config.js"), "utf8"),
     readFile(join(root, "script.js"), "utf8"),
     readFile(join(root, "style.css"), "utf8"),
     readFile(join(root, "supabase-setup.sql"), "utf8"),
-    readFile(join(root, "supabase-check.sql"), "utf8")
+    readFile(join(root, "supabase-check.sql"), "utf8"),
+    readFile(join(root, "supabase", "functions", "jikan-search", "index.ts"), "utf8"),
+    readFile(join(root, "supabase", "config.toml"), "utf8")
 ]);
 const issues = [];
 
@@ -61,6 +63,13 @@ if (!projectUrl || !publicKey || /SEU-PROJETO|SUA_CHAVE/i.test(`${projectUrl} ${
 
 if (!indexHtml.includes("https://api.jikan.moe")) {
     issues.push("The Jikan metadata API must be allowed by connect-src in index.html.");
+}
+if (!scriptSource.includes('functions.invoke("jikan-search"') ||
+    !jikanFunction.includes("Deno.serve") ||
+    !jikanFunction.includes("https://api.jikan.moe/v4/anime") ||
+    !supabaseConfig.includes("[functions.jikan-search]") ||
+    !supabaseConfig.includes("verify_jwt = true")) {
+    issues.push("The Jikan search fallback must invoke the configured Supabase Edge Function.");
 }
 
 const requiredDatabaseFeatures = [
