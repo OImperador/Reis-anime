@@ -102,6 +102,26 @@ function getSecureWebUrl(value) {
     return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
 }
 
+function normalizeAnimeMetadataTitle(value) {
+    return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLocaleLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim()
+        .replace(/\s+/g, " ");
+}
+
+function exactAnimeMetadataMatches(candidates, query) {
+    const normalizedQuery = normalizeAnimeMetadataTitle(query);
+    return candidates.filter(candidate => [
+        candidate.title,
+        candidate.title_english,
+        candidate.title_japanese,
+        ...(candidate.title_synonyms || [])
+    ].some(title => normalizeAnimeMetadataTitle(title) === normalizedQuery));
+}
+
 function setStatus(message, kind) {
     const status = document.querySelector("#backendStatus");
     status.textContent = message;
@@ -349,8 +369,8 @@ function setupCatalogControls() {
                 <input name="title" type="text" maxlength="100" required>
             </label>
             <div class="metadata-lookup">
-                <button class="secondary-button metadata-search-button" id="metadataSearchButton" type="button">Buscar dados automaticamente</button>
-                <p class="field-hint" id="metadataSearchStatus" aria-live="polite">Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.</p>
+                <button class="secondary-button metadata-search-button" id="metadataSearchButton" type="button">Buscar novamente</button>
+                <p class="field-hint" id="metadataSearchStatus" aria-live="polite">Ao digitar o título, buscaremos os dados automaticamente. Correspondências exatas preenchem nota, pôster e informações; revise antes de salvar.</p>
                 <div class="metadata-results" id="metadataResults" aria-live="polite" hidden></div>
             </div>
             <div class="form-row two-column">
@@ -365,7 +385,7 @@ function setupCatalogControls() {
                 </label>
                 <label>Nota (0 a 10)
                     <span class="number-input">
-                        <input name="score" type="number" min="0" max="10" step="0.1" value="8" required>
+                        <input name="score" type="number" min="0" max="10" step="0.1" required>
                         <span class="number-stepper">
                             <button class="number-step" type="button" data-number-step="up" aria-label="Aumentar nota"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
                             <button class="number-step" type="button" data-number-step="down" aria-label="Diminuir nota"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
@@ -433,12 +453,15 @@ function setupCatalogControls() {
     const metadataResults = dialog.querySelector("#metadataResults");
     let metadataCandidates = [];
     let metadataSearchGeneration = 0;
+    let metadataSearchTimeout = null;
 
-    async function searchAnimeMetadata() {
+    async function searchAnimeMetadata(automatic = false) {
         const query = formTitleValue();
         if (!query) {
-            metadataSearchStatus.textContent = "Digite o título do anime antes de buscar.";
-            dialog.querySelector('input[name="title"]').focus();
+            if (!automatic) {
+                metadataSearchStatus.textContent = "Digite o título do anime antes de buscar.";
+                dialog.querySelector('input[name="title"]').focus();
+            }
             return;
         }
 
@@ -462,6 +485,12 @@ function setupCatalogControls() {
                 metadataSearchStatus.textContent = "Nenhum resultado encontrado. Você pode preencher os dados manualmente.";
                 return;
             }
+            const exactMatches = exactAnimeMetadataMatches(metadataCandidates, query);
+            if (exactMatches.length === 1) {
+                applyAnimeMetadata(exactMatches[0]);
+                metadataSearchStatus.textContent = "Correspondência exata encontrada. Revise os dados preenchidos antes de salvar.";
+                return;
+            }
             metadataResults.innerHTML = metadataCandidates.map((candidate, index) => {
                 const year = candidate.year || candidate.aired?.prop?.from?.year || "";
                 const type = candidate.type || "Anime";
@@ -471,7 +500,9 @@ function setupCatalogControls() {
                 </button>`;
             }).join("");
             metadataResults.hidden = false;
-            metadataSearchStatus.textContent = "Escolha a correspondência correta para preencher os campos.";
+            metadataSearchStatus.textContent = exactMatches.length > 1
+                ? "Encontramos mais de uma correspondência exata. Escolha a correta para preencher os campos."
+                : "Escolha a correspondência correta para preencher os campos.";
         } catch (error) {
             if (generation !== metadataSearchGeneration) return;
             const errorMessage = error instanceof Error ? error.message : "";
@@ -491,6 +522,26 @@ function setupCatalogControls() {
 
     function formTitleValue() {
         return dialog.querySelector('input[name="title"]').value.trim();
+    }
+
+    function scheduleAutomaticMetadataSearch() {
+        if (dialog.querySelector("#addAnimeForm").dataset.animeId) return;
+        window.clearTimeout(metadataSearchTimeout);
+        metadataSearchGeneration += 1;
+        metadataSearchButton.disabled = false;
+        metadataCandidates = [];
+        metadataResults.replaceChildren();
+        metadataResults.hidden = true;
+        const query = formTitleValue();
+        if (query.length < 3) {
+            metadataSearchStatus.textContent = "Digite pelo menos 3 caracteres para buscar os dados automaticamente.";
+            return;
+        }
+        metadataSearchStatus.textContent = "A busca automática começará quando você terminar de digitar…";
+        metadataSearchTimeout = window.setTimeout(() => {
+            metadataSearchTimeout = null;
+            void searchAnimeMetadata(true);
+        }, 650);
     }
 
     function applyAnimeMetadata(candidate) {
@@ -549,7 +600,14 @@ function setupCatalogControls() {
         metadataSearchStatus.textContent = "Dados do Jikan preenchidos. Revise as informações e as imagens antes de salvar.";
     }
 
-    metadataSearchButton.addEventListener("click", searchAnimeMetadata);
+    metadataSearchButton.addEventListener("click", () => searchAnimeMetadata());
+    dialog.querySelector('input[name="title"]').addEventListener("input", scheduleAutomaticMetadataSearch);
+    dialog.addEventListener("close", () => {
+        window.clearTimeout(metadataSearchTimeout);
+        metadataSearchTimeout = null;
+        metadataSearchGeneration += 1;
+        metadataSearchButton.disabled = false;
+    });
     metadataResults.addEventListener("click", event => {
         const resultButton = event.target.closest("[data-metadata-index]");
         const candidate = metadataCandidates[Number(resultButton?.dataset.metadataIndex)];
@@ -561,6 +619,8 @@ function setupCatalogControls() {
     });
 
     addButton.addEventListener("click", () => {
+        window.clearTimeout(metadataSearchTimeout);
+        metadataSearchTimeout = null;
         metadataSearchGeneration += 1;
         metadataSearchButton.disabled = false;
         const form = dialog.querySelector("#addAnimeForm");
@@ -569,13 +629,15 @@ function setupCatalogControls() {
         delete form.elements.banner.dataset.autoFilled;
         dialog.querySelector("#animeFormTitle").textContent = "Adicionar anime";
         dialog.querySelector(".form-message").textContent = "";
-        metadataSearchStatus.textContent = "Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.";
+        metadataSearchStatus.textContent = "Ao digitar o título, buscaremos os dados automaticamente. Correspondências exatas preenchem nota, pôster e informações; revise antes de salvar.";
         metadataResults.replaceChildren();
         metadataResults.hidden = true;
         dialog.showModal();
     });
 
     async function editAnime(anime) {
+        window.clearTimeout(metadataSearchTimeout);
+        metadataSearchTimeout = null;
         metadataSearchGeneration += 1;
         metadataSearchButton.disabled = false;
         const form = dialog.querySelector("#addAnimeForm");
