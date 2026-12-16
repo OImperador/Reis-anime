@@ -35,6 +35,7 @@ jobs:
         run: |
           node --check script.js
           node --check supabase-config.js
+          node --input-type=module --check < supabase/functions/jikan-search/index.ts
           node scripts/validate-site.mjs
 
       - name: Prepare static site
