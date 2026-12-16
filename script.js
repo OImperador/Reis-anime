@@ -750,7 +750,13 @@ const playerDialog = createDialog("player-modal", `
             <p id="playerEpisodeTitle"></p>
         </div>
         <video id="animeVideo" controls playsinline preload="metadata"></video>
-        <iframe id="episodeEmbed" title="Player do episodio" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" hidden></iframe>
+        <div class="player-frame" id="playerFrame" hidden>
+            <iframe id="episodeEmbed" title="Player do episodio" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
+            <div class="player-loading" id="playerLoading" role="status">
+                <span class="player-loading-spinner" aria-hidden="true"></span>
+                <span>Carregando player...</span>
+            </div>
+        </div>
         <p class="player-message" id="playerMessage" aria-live="polite"></p>
         <div class="player-toolbar">
             <label class="player-select-label">Episodio
@@ -2340,6 +2346,8 @@ function playEpisode(index, autoplay) {
         }
     });
     const embed = document.querySelector("#episodeEmbed");
+    const playerFrame = document.querySelector("#playerFrame");
+    const playerLoading = document.querySelector("#playerLoading");
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
     document.querySelector("#playerMessage").textContent = "";
@@ -2352,6 +2360,12 @@ function playEpisode(index, autoplay) {
     video.onended = null;
     embed.hidden = true;
     embed.removeAttribute("src");
+    embed.onload = null;
+    playerFrame.hidden = true;
+    playerFrame.classList.remove("is-loaded");
+    playerFrame.hidden = true;
+    playerFrame.classList.remove("is-loaded");
+    playerLoading.hidden = false;
     video.hidden = episode.provider && episode.provider !== "direct";
     document.querySelector("#playbackRateLabel").hidden = video.hidden;
     if (video.hidden) {
@@ -2362,8 +2376,15 @@ function playEpisode(index, autoplay) {
             document.querySelector("#playerMessage").textContent = "O link incorporado deste episodio nao e valido.";
         } else {
             embed.title = `${activeAnime.title} - ${episode.title || `Episodio ${episode.episode_number}`}`;
-            embed.src = embedUrl;
+            playerFrame.hidden = false;
+            playerFrame.classList.remove("is-loaded");
+            playerLoading.hidden = false;
+            embed.onload = () => {
+                playerLoading.hidden = true;
+                playerFrame.classList.add("is-loaded");
+            };
             embed.hidden = false;
+            embed.src = embedUrl;
             document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
             openLink.href = episode.provider === "google_drive"
                 ? googleDrivePreviewUrl(episode.video_url)
