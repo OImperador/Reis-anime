@@ -73,14 +73,16 @@ const requiredDatabaseFeatures = [
     "create policy \"admins can read anime change log\"",
     "create trigger animes_change_log",
     "create trigger anime_episodes_change_log",
-    "create or replace function public.record_episode_progress",
-    "where lower(email) = lower('seu_email')"
+    "create or replace function public.record_episode_progress"
 ];
 const setupSqlLower = setupSql.toLowerCase();
 for (const requirement of requiredDatabaseFeatures) {
     if (!setupSqlLower.includes(requirement)) {
         issues.push(`supabase-setup.sql is missing a required safety or feature check: ${requirement}.`);
     }
+}
+if (!/where\s+lower\s*\(\s*email\s*\)\s*=\s*lower\s*\(\s*'[^']+@[^']+'\s*\)/i.test(setupSql)) {
+    issues.push("supabase-setup.sql must look up the administrator using a configured email address.");
 }
 
 const requiredFrontendFeatures = [
