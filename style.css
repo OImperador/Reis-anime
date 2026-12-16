@@ -1030,6 +1030,29 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .episode-publish:hover { background: var(--accent); color: #fff; }
 .publish-anime-button { min-height: 40px; height: auto; margin: 14px 0; padding: 9px 13px; font-size: 12px; }
+.episode-sources-editor { display: grid; gap: 10px; }
+.episode-sources-heading { display: grid; gap: 4px; }
+.episode-sources-heading strong { font-size: 14px; }
+.episode-source-row {
+    display: grid;
+    gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+    background: var(--surface);
+}
+.episode-source-remove {
+    justify-self: start;
+    border: 1px solid rgba(255, 61, 110, .4);
+    border-radius: 6px;
+    padding: 6px 9px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.episode-source-remove:hover { background: var(--accent); color: #fff; }
 .danger-button {
     border: 1px solid rgba(255,61,110,.55);
     border-radius: 7px;
