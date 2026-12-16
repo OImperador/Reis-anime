@@ -472,14 +472,35 @@ function setupCatalogControls() {
         metadataCandidates = [];
         try {
             const params = new URLSearchParams({ q: query, limit: "5", sfw: "true" });
-            const response = await fetch(`https://api.jikan.moe/v4/anime?${params}`);
-            if (generation !== metadataSearchGeneration) return;
-            if (!response.ok) {
-                if (response.status === 429) throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
-                throw new Error(`O catálogo de dados respondeu com erro (${response.status}).`);
+            let result;
+            try {
+                const response = await fetch(`https://api.jikan.moe/v4/anime?${params}`);
+                if (!response.ok) {
+                    if (response.status === 429) throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
+                    throw new Error(`O catálogo de dados respondeu com erro (${response.status}).`);
+                }
+                result = await response.json();
+            } catch (directError) {
+                if (!(directError instanceof TypeError) || !supabaseClient) throw directError;
+                const { data, error } = await supabaseClient.functions.invoke("jikan-search", {
+                    body: { query }
+                });
+                if (error) {
+                    const status = error.context?.status;
+                    if (status === 404) {
+                        throw new Error("A contingência do Jikan ainda não está publicada no Supabase. Publique a função jikan-search para ativá-la.");
+                    }
+                    if (status === 429) {
+                        throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
+                    }
+                    throw new Error(`A busca pelo Supabase falhou${status ? ` (${status})` : ""}.`);
+                }
+                result = data;
             }
-            const result = await response.json();
             if (generation !== metadataSearchGeneration) return;
+            if (!result || !Array.isArray(result.data)) {
+                throw new Error("O catálogo de dados respondeu em um formato inválido.");
+            }
             metadataCandidates = Array.isArray(result.data) ? result.data : [];
             if (!metadataCandidates.length) {
                 metadataSearchStatus.textContent = "Nenhum resultado encontrado. Você pode preencher os dados manualmente.";
@@ -508,7 +529,9 @@ function setupCatalogControls() {
             const errorMessage = error instanceof Error ? error.message : "";
             const isNetworkError = error instanceof TypeError && /fetch|network|load failed/i.test(errorMessage);
             const isKnownApiError = errorMessage.startsWith("Limite de buscas") ||
-                errorMessage.startsWith("O catálogo de dados respondeu");
+                errorMessage.startsWith("O catálogo de dados respondeu") ||
+                errorMessage.startsWith("A contingência do Jikan") ||
+                errorMessage.startsWith("A busca pelo Supabase");
             metadataSearchStatus.textContent = isNetworkError
                 ? "Não foi possível conectar ao catálogo Jikan. Verifique sua conexão e tente novamente mais tarde; você pode preencher os dados manualmente."
                 : isKnownApiError
