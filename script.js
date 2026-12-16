@@ -721,6 +721,7 @@ const episodeDialog = createDialog("form-modal", `
                 <option value="google_drive">Google Drive</option>
                 <option value="embed">YouTube / Vimeo (incorporado)</option>
                 <option value="telegram">Telegram (canal público)</option>
+                <option value="embedmovies">EmbedMovies (incorporado)</option>
             </select>
         </label>
         <label>Publicação
@@ -733,12 +734,35 @@ const episodeDialog = createDialog("form-modal", `
             <input name="title" type="text" maxlength="120" placeholder="Opcional">
         </label>
         <label>Link do video
-            <input name="video_url" type="url" required placeholder="https://exemplo.com/episodio-1.mp4">
+            <input name="video_url" type="text" inputmode="url" required placeholder="URL HTTPS ou código iframe do EmbedMovies">
         </label>
-        <p class="field-hint link-status" id="episodeLinkStatus" aria-live="polite">Cole um link HTTPS para verificar o formato e sugerir a fonte.</p>
-        <p class="field-hint">Use links HTTPS. No Drive, permita acesso a quem tiver o link. Incorporados aceitam links do YouTube ou Vimeo. Disponibilize apenas conteudo autorizado.</p>
+        <p class="field-hint link-status" id="episodeLinkStatus" aria-live="polite">Cole uma URL HTTPS ou código iframe do EmbedMovies para validar.</p>
+        <p class="field-hint">Use links HTTPS. No Drive, permita acesso a quem tiver o link. YouTube/Vimeo aceitam links de vídeo; EmbedMovies aceita URL ou código iframe e salva somente o endereço autorizado. Disponibilize apenas conteúdo autorizado.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar episodio</button>
+    </form>
+`);
+
+const seasonEmbedDialog = createDialog("form-modal", `
+    <button class="modal-close" type="button" aria-label="Fechar cadastro de iframe">×</button>
+    <form class="anime-form" id="seasonEmbedForm">
+        <span class="section-kicker">Somente administrador</span>
+        <h2 id="seasonEmbedFormTitle">Adicionar iframe de temporada</h2>
+        <label>Temporada
+            <input name="season_number" type="number" min="1" required>
+        </label>
+        <label>Publicação
+            <select name="publication_status">
+                <option value="draft">Rascunho (só administradores)</option>
+                <option value="published">Publicado</option>
+            </select>
+        </label>
+        <label>URL ou código iframe do EmbedMovies
+            <textarea name="iframe_url" rows="4" required placeholder="https://embedmovies.org/... ou código <iframe>"></textarea>
+        </label>
+        <p class="field-hint">Será extraído somente o atributo src, validado por HTTPS e pelo domínio embedmovies.org (ou subdomínio). HTML arbitrário não será inserido no site.</p>
+        <p class="form-message" aria-live="polite"></p>
+        <button class="primary-button" type="submit">Salvar iframe</button>
     </form>
 `);
 
@@ -1324,7 +1348,7 @@ async function loadCatalog() {
     const requestUserId = currentUser?.id || null;
     const { data, error } = await supabaseClient
         .from("animes")
-        .select("*, anime_episodes(*)")
+        .select("*, anime_episodes(*), anime_season_embeds(*)")
         .order("created_at", { ascending: false });
 
     if (requestUserId !== (currentUser?.id || null)) return;
@@ -1624,6 +1648,7 @@ function auditDetailsMarkup(entry) {
         genres: "Gêneros",
         image_url: "Pôster",
         publication_status: "Publicação",
+        iframe_url: "URL do iframe",
         season_number: "Temporada",
         status: "Status",
         synopsis: "Sinopse",
@@ -1658,8 +1683,12 @@ function renderAuditEntries(data, list, emptyMessage) {
         const snapshot = entry.new_data || entry.old_data || {};
         const entityName = entry.entity_type === "episode"
             ? snapshot.title || `T${snapshot.season_number || 1} · Episódio ${snapshot.episode_number || ""}`
-            : snapshot.title || "Anime";
-        const entityLabel = entry.entity_type === "episode" ? "Episódio" : "Anime";
+            : entry.entity_type === "season"
+                ? `Temporada ${snapshot.season_number || ""}`
+                : snapshot.title || "Anime";
+        const entityLabel = entry.entity_type === "episode"
+            ? "Episódio"
+            : entry.entity_type === "season" ? "Iframe de temporada" : "Anime";
         const action = actionLabels[entry.operation] || "alterado";
         const date = new Date(entry.created_at);
         const dateLabel = Number.isNaN(date.getTime())
@@ -1722,6 +1751,13 @@ function openAnimeModal(anime) {
     if (!anime) return;
     activeAnime = anime;
     const episodes = episodeList(anime);
+    const seasonEmbeds = (anime.anime_season_embeds || [])
+        .slice()
+        .sort((left, right) => Number(left.season_number) - Number(right.season_number));
+    const seasons = [...new Set([
+        ...episodes.map(episode => Number(episode.season_number || 1)),
+        ...seasonEmbeds.map(embed => Number(embed.season_number))
+    ])].sort((left, right) => left - right);
     elements.modalContent.innerHTML = `
         <div class="modal-banner"></div>
         <div class="modal-info">
@@ -1737,13 +1773,22 @@ function openAnimeModal(anime) {
                 <div class="episode-heading">
                     <h3>Temporadas e episodios</h3>
                     ${isAdmin ? '<button class="small-action" type="button" data-add-episode>+ Adicionar episodio</button>' : ""}
+                    ${isAdmin ? '<button class="small-action" type="button" data-add-season-embed>+ Iframe de temporada</button>' : ""}
                 </div>
-                ${episodes.length ? [...new Set(episodes.map(episode => Number(episode.season_number || 1)))].map(season => `
+                ${seasons.length ? seasons.map(season => {
+                    const seasonEmbed = seasonEmbeds.find(embed => Number(embed.season_number) === season);
+                    const seasonEpisodes = episodes.map((episode, index) => ({ episode, index }))
+                        .filter(item => Number(item.episode.season_number || 1) === season);
+                    return `
                     <section class="season-group">
-                        <h4>Temporada ${season}</h4>
-                        <ol class="episode-list">${episodes.map((episode, index) => ({ episode, index }))
-                            .filter(item => Number(item.episode.season_number || 1) === season)
-                            .map(({ episode, index }) => `
+                        <div class="season-group-heading">
+                            <h4>Temporada ${season}</h4>
+                            ${isAdmin && !seasonEmbed ? `<button class="small-action" type="button" data-add-season-embed="${season}">+ Iframe da temporada</button>` : ""}
+                            ${seasonEmbed && (isAdmin || seasonEmbed.publication_status === "published") ? `<button class="season-embed-play" type="button" data-play-season-embed="${escapeHtml(seasonEmbed.id)}">▶ Assistir temporada inteira</button>` : ""}
+                            ${isAdmin && seasonEmbed ? `${seasonEmbed.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-season-embed="${escapeHtml(seasonEmbed.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-season-embed="${escapeHtml(seasonEmbed.id)}">Editar iframe</button><button class="episode-delete" type="button" data-delete-season-embed="${escapeHtml(seasonEmbed.id)}" aria-label="Remover iframe da temporada ${season}">×</button>` : ""}
+                        </div>
+                        ${seasonEmbed && isAdmin && seasonEmbed.publication_status === "draft" ? '<p class="publication-label">Iframe da temporada em rascunho</p>' : ""}
+                        ${seasonEpisodes.length ? `<ol class="episode-list">${seasonEpisodes.map(({ episode, index }) => `
                             <li>
                                 <button class="episode-play" type="button" data-play-episode="${index}">
                                     <span class="episode-number">${String(episode.episode_number).padStart(2, "0")}</span>
@@ -1752,9 +1797,9 @@ function openAnimeModal(anime) {
                                 </button>
                                 ${isAdmin ? `${episode.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-episode="${escapeHtml(episode.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-episode="${escapeHtml(episode.id)}" aria-label="Editar episodio ${episode.episode_number}">Editar</button><button class="episode-delete" type="button" data-delete-episode="${escapeHtml(episode.id)}" aria-label="Remover episodio ${episode.episode_number}">×</button>` : ""}
                             </li>
-                        `).join("")}</ol>
+                        `).join("")}</ol>` : '<p class="field-hint">Nenhum episódio individual nesta temporada.</p>'}
                     </section>
-                `).join("") : '<p class="field-hint">Nenhum episodio cadastrado.</p>'}
+                `}).join("") : '<p class="field-hint">Nenhum episodio cadastrado.</p>'}
                 ${isAdmin ? '<section class="admin-audit"><h3>Histórico de alterações</h3><ol class="admin-audit-list" id="animeAuditHistory"><li class="admin-audit-empty">Carregando histórico…</li></ol></section>' : ""}
                 ${isAdmin ? '<button class="danger-button" type="button" data-delete-anime>Remover anime</button>' : ""}
             </div>
@@ -1797,6 +1842,50 @@ async function addEpisode(anime, episode = null) {
     }
     updateEpisodeLinkStatus(false);
     episodeDialog.showModal();
+}
+
+function openSeasonEmbedForm(anime, seasonNumber = null, seasonEmbed = null) {
+    if (!isAdmin || !anime) return;
+    const form = seasonEmbedDialog.querySelector("#seasonEmbedForm");
+    form.reset();
+    delete form.dataset.seasonEmbedId;
+    form.dataset.animeId = anime.id;
+    const existingSeasons = [
+        ...episodeList(anime).map(episode => Number(episode.season_number || 1)),
+        ...(anime.anime_season_embeds || []).map(embed => Number(embed.season_number))
+    ];
+    form.elements.season_number.value = seasonEmbed?.season_number
+        || seasonNumber
+        || (existingSeasons.length ? Math.max(...existingSeasons) + 1 : 1);
+    form.elements.publication_status.value = seasonEmbed?.publication_status || "draft";
+    form.elements.iframe_url.value = seasonEmbed?.iframe_url || "";
+    if (seasonEmbed) form.dataset.seasonEmbedId = seasonEmbed.id;
+    seasonEmbedDialog.querySelector("#seasonEmbedFormTitle").textContent =
+        seasonEmbed ? "Editar iframe de temporada" : "Adicionar iframe de temporada";
+    seasonEmbedDialog.querySelector(".form-message").textContent = "";
+    seasonEmbedDialog.showModal();
+}
+
+function iframeInputUrl(value) {
+    const input = String(value || "").trim();
+    if (/^<iframe(?:\s|>)/i.test(input)) {
+        const template = document.createElement("template");
+        template.innerHTML = input;
+        const frames = template.content.querySelectorAll("iframe");
+        if (frames.length !== 1) return null;
+        return getSecureWebUrl(frames[0].getAttribute("src") || "");
+    }
+    return getSecureWebUrl(input);
+}
+
+function embedMoviesUrl(value) {
+    const secureUrl = iframeInputUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+    const hostname = url.hostname.toLowerCase();
+    return !url.port && (hostname === "embedmovies.org" || hostname.endsWith(".embedmovies.org"))
+        ? secureUrl
+        : null;
 }
 
 function googleDrivePreviewUrl(value) {
@@ -1849,6 +1938,7 @@ function telegramPostPath(value) {
 }
 
 function detectEpisodeProvider(value) {
+    if (embedMoviesUrl(value)) return "embedmovies";
     const secureUrl = getSecureWebUrl(value);
     if (!secureUrl) return null;
     const url = new URL(secureUrl);
@@ -1862,6 +1952,7 @@ function detectEpisodeProvider(value) {
 }
 
 function normalizedEpisodeVideoUrl(value, provider) {
+    if (provider === "embedmovies") return embedMoviesUrl(value);
     const secureUrl = getSecureWebUrl(value);
     if (!secureUrl) return null;
     if (provider === "google_drive") return googleDrivePreviewUrl(secureUrl) ? secureUrl : null;
@@ -1877,27 +1968,24 @@ function updateEpisodeLinkStatus(allowDetection) {
     const status = document.querySelector("#episodeLinkStatus");
     const value = input.value.trim();
     if (!value) {
-        status.textContent = "Cole um link HTTPS para verificar o formato e sugerir a fonte.";
+        status.textContent = "Cole uma URL HTTPS ou código iframe do EmbedMovies para validar.";
         status.dataset.kind = "";
         return;
     }
-    const secureUrl = getSecureWebUrl(value);
-    if (!secureUrl) {
-        status.textContent = "Link inválido: use HTTPS e não inclua usuário ou senha na URL.";
-        status.dataset.kind = "error";
-        return;
-    }
-    const detectedProvider = detectEpisodeProvider(secureUrl);
+    const detectedProvider = detectEpisodeProvider(value);
     if (allowDetection && detectedProvider) providerSelect.value = detectedProvider;
     const provider = providerSelect.value;
-    if (!normalizedEpisodeVideoUrl(secureUrl, provider)) {
+    const normalizedUrl = normalizedEpisodeVideoUrl(value, provider);
+    if (!normalizedUrl) {
         status.textContent = provider === "google_drive"
             ? "Esse link não parece ser um arquivo compartilhável válido do Google Drive."
             : provider === "embed"
                 ? "Incorporação disponível apenas para vídeos válidos do YouTube ou Vimeo."
                 : provider === "telegram"
                     ? "Use o link de uma publicação de vídeo em canal público do Telegram."
-                    : "A URL é HTTPS, mas a fonte direta deve servir vídeo MP4 ou WebM.";
+                    : provider === "embedmovies"
+                        ? "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio."
+                        : "Link inválido: use HTTPS, sem usuário ou senha; vídeo direto deve ser MP4 ou WebM.";
         status.dataset.kind = "error";
         return;
     }
@@ -1908,7 +1996,9 @@ function updateEpisodeLinkStatus(allowDetection) {
         status.textContent = "YouTube/Vimeo reconhecido e link de incorporação válido.";
     } else if (provider === "telegram") {
         status.textContent = "Publicação pública do Telegram reconhecida.";
-    } else if (!/\.(mp4|webm)$/i.test(new URL(secureUrl).pathname)) {
+    } else if (provider === "embedmovies") {
+        status.textContent = "EmbedMovies reconhecido. Será usado somente o endereço iframe seguro.";
+    } else if (!/\.(mp4|webm)$/i.test(new URL(normalizedUrl).pathname)) {
         status.dataset.kind = "warning";
         status.textContent = "URL HTTPS válida. Confirme que o servidor entrega vídeo MP4/WebM e permite reprodução.";
     } else {
@@ -2018,6 +2108,8 @@ function prepareBulkEpisodes(records, anime) {
             drive: "google_drive",
             telegram: "telegram",
             telegram_embed: "telegram",
+            embedmovies: "embedmovies",
+            embed_movies: "embedmovies",
             embed: "embed",
             youtube: "embed",
             vimeo: "embed"
@@ -2028,7 +2120,7 @@ function prepareBulkEpisodes(records, anime) {
         if (!provider) throw new Error(`${rowLabel}: fonte "${providerValue}" não reconhecida.`);
         const videoUrl = normalizedEpisodeVideoUrl(rawUrl, provider);
         if (!videoUrl) {
-            throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS, Drive, YouTube, Vimeo ou uma publicação pública do Telegram.`);
+            throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS e o domínio esperado para essa fonte.`);
         }
 
         const key = `${seasonNumber}:${episodeNumber}`;
@@ -2157,28 +2249,24 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const data = new FormData(form);
-    const videoUrl = getSecureWebUrl(String(data.get("video_url")).trim());
+    const rawVideoUrl = String(data.get("video_url")).trim();
     const provider = String(data.get("provider"));
     const message = episodeDialog.querySelector(".form-message");
-    if (!videoUrl) {
-        message.textContent = "Use uma URL HTTPS valida, sem usuario ou senha no endereco.";
-        return;
-    }
-    if (!["direct", "google_drive", "embed", "telegram"].includes(provider)) {
+    if (!["direct", "google_drive", "embed", "telegram", "embedmovies"].includes(provider)) {
         message.textContent = "Escolha uma fonte de video valida.";
         return;
     }
-    if (provider === "google_drive" && !googleDrivePreviewUrl(videoUrl)) {
-        message.textContent = "Use um link compartilhável válido do Google Drive (drive.google.com).";
-        return;
-    }
-    const embedUrl = provider === "embed" ? safeEmbedUrl(videoUrl) : null;
-    if (provider === "embed" && !embedUrl) {
-        message.textContent = "Incorporados aceitam links de vídeos do YouTube ou Vimeo.";
-        return;
-    }
-    if (provider === "telegram" && !telegramPostPath(videoUrl)) {
-        message.textContent = "Use o link de uma publicação de vídeo em canal público do Telegram.";
+    const videoUrl = normalizedEpisodeVideoUrl(rawVideoUrl, provider);
+    if (!videoUrl) {
+        message.textContent = provider === "embedmovies"
+            ? "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio."
+            : provider === "google_drive"
+                ? "Use um link compartilhável válido do Google Drive (drive.google.com)."
+                : provider === "embed"
+                    ? "Incorporados aceitam links de vídeos do YouTube ou Vimeo."
+                    : provider === "telegram"
+                        ? "Use o link de uma publicação de vídeo em canal público do Telegram."
+                        : "Use uma URL HTTPS válida; vídeos diretos devem servir MP4 ou WebM.";
         return;
     }
     const episode = {
@@ -2186,7 +2274,7 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
         season_number: Number(data.get("season_number")),
         episode_number: Number(data.get("episode_number")),
         title: String(data.get("title")).trim(),
-        video_url: embedUrl || videoUrl,
+        video_url: videoUrl,
         provider,
         publication_status: String(data.get("publication_status"))
     };
@@ -2203,6 +2291,44 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
     episodeDialog.close();
     await loadCatalog();
     const anime = animes.find(item => item.id === animeId);
+    if (anime) openAnimeModal(anime);
+});
+
+seasonEmbedDialog.querySelector("#seasonEmbedForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity() || !isAdmin || !supabaseClient) return;
+    const data = new FormData(form);
+    const seasonNumber = Number(data.get("season_number"));
+    const iframeUrl = embedMoviesUrl(String(data.get("iframe_url")).trim());
+    const message = seasonEmbedDialog.querySelector(".form-message");
+    if (!Number.isInteger(seasonNumber) || seasonNumber < 1) {
+        message.textContent = "Informe um número inteiro de temporada maior que zero.";
+        return;
+    }
+    if (!iframeUrl) {
+        message.textContent = "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio.";
+        return;
+    }
+    const seasonEmbed = {
+        anime_id: form.dataset.animeId,
+        season_number: seasonNumber,
+        iframe_url: iframeUrl,
+        publication_status: String(data.get("publication_status"))
+    };
+    const query = form.dataset.seasonEmbedId
+        ? supabaseClient.from("anime_season_embeds").update(seasonEmbed).eq("id", form.dataset.seasonEmbedId)
+        : supabaseClient.from("anime_season_embeds").insert(seasonEmbed);
+    const { error } = await query;
+    if (error) {
+        message.textContent = "Não foi possível salvar. Verifique se já existe um iframe para essa temporada e execute o SQL atualizado.";
+        console.error("Falha ao salvar iframe da temporada.", error);
+        return;
+    }
+    const animeId = form.dataset.animeId;
+    seasonEmbedDialog.close();
+    await loadCatalog();
+    const anime = animes.find(item => String(item.id) === animeId);
     if (anime) openAnimeModal(anime);
 });
 
@@ -2227,6 +2353,56 @@ async function removeEpisode(episodeId) {
     }
     await loadCatalog();
     const anime = animes.find(item => item.id === animeId);
+    if (anime) openAnimeModal(anime);
+}
+
+async function editSeasonEmbed(seasonEmbedId) {
+    const seasonEmbed = (activeAnime?.anime_season_embeds || [])
+        .find(embed => String(embed.id) === String(seasonEmbedId));
+    if (seasonEmbed) openSeasonEmbedForm(activeAnime, seasonEmbed.season_number, seasonEmbed);
+}
+
+async function publishSeasonEmbed(seasonEmbedId) {
+    const seasonEmbed = (activeAnime?.anime_season_embeds || [])
+        .find(embed => String(embed.id) === String(seasonEmbedId));
+    if (!isAdmin || !seasonEmbed) return;
+    const confirmed = await confirmAction({
+        title: "Publicar iframe da temporada?",
+        message: "O iframe ficará disponível para visitantes quando o anime também estiver publicado.",
+        confirmLabel: "Publicar iframe"
+    });
+    if (!confirmed) return;
+    const animeId = activeAnime.id;
+    const { error } = await supabaseClient
+        .from("anime_season_embeds")
+        .update({ publication_status: "published" })
+        .eq("id", seasonEmbedId);
+    if (error) {
+        setStatus("Não foi possível publicar o iframe da temporada.", "error");
+        console.error("Falha ao publicar iframe da temporada.", error);
+        return;
+    }
+    await loadCatalog();
+    const anime = animes.find(item => String(item.id) === animeId);
+    if (anime) openAnimeModal(anime);
+}
+
+async function removeSeasonEmbed(seasonEmbedId) {
+    const confirmed = isAdmin && await confirmAction({
+        title: "Remover iframe da temporada?",
+        message: "O iframe será removido permanentemente desta temporada.",
+        confirmLabel: "Remover iframe"
+    });
+    if (!confirmed) return;
+    const animeId = activeAnime.id;
+    const { error } = await supabaseClient.from("anime_season_embeds").delete().eq("id", seasonEmbedId);
+    if (error) {
+        setStatus("Não foi possível remover o iframe da temporada.", "error");
+        console.error("Falha ao remover iframe da temporada.", error);
+        return;
+    }
+    await loadCatalog();
+    const anime = animes.find(item => String(item.id) === animeId);
     if (anime) openAnimeModal(anime);
 }
 
@@ -2350,6 +2526,46 @@ function openEpisodePlayer(anime, episodeId) {
     playEpisode(episodeIndex, true);
 }
 
+function openSeasonEmbedPlayer(anime, seasonEmbed) {
+    const iframeUrl = embedMoviesUrl(seasonEmbed?.iframe_url);
+    if (!iframeUrl || (!isAdmin && seasonEmbed.publication_status !== "published")) return;
+    activeAnime = anime;
+    if (elements.modal.open) elements.modal.close();
+    reopenAnimeAfterPlayer = true;
+    activePlayingEpisode = null;
+    activeEpisodeIndex = -1;
+    playerDialog.classList.add("season-embed-player");
+    const video = document.querySelector("#animeVideo");
+    const embed = document.querySelector("#episodeEmbed");
+    const playerFrame = document.querySelector("#playerFrame");
+    const playerLoading = document.querySelector("#playerLoading");
+    const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
+    const openLink = document.querySelector("#playerOpenLink");
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+    document.querySelector("#playbackRateLabel").hidden = true;
+    document.querySelector("#playerAnimeTitle").textContent = anime.title;
+    document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${seasonEmbed.season_number} completa`;
+    document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
+    embed.title = `${anime.title} - Temporada ${seasonEmbed.season_number}`;
+    embed.hidden = false;
+    embed.onload = () => {
+        playerLoading.hidden = true;
+        playerFrame.classList.add("is-loaded");
+    };
+    playerFrame.hidden = false;
+    playerFrame.classList.remove("is-telegram", "is-loaded");
+    playerLoading.hidden = false;
+    telegramWidgetContainer.replaceChildren();
+    telegramWidgetContainer.hidden = true;
+    embed.src = iframeUrl;
+    openLink.href = iframeUrl;
+    openLink.hidden = false;
+    playerDialog.showModal();
+}
+
 function playEpisode(index, autoplay) {
     const episodes = episodeList(activeAnime);
     if (index < 0 || index >= episodes.length) return;
@@ -2360,6 +2576,7 @@ function playEpisode(index, autoplay) {
     }
     activePlayingEpisode = episode;
     activeEpisodeIndex = index;
+    playerDialog.classList.remove("season-embed-player");
     lastProgressSyncAt = 0;
     recordEpisodeView(episode).catch(error => {
         console.error("Falha inesperada ao salvar o histórico.", error);
@@ -2389,6 +2606,7 @@ function playEpisode(index, autoplay) {
     telegramWidgetContainer.hidden = true;
     playerFrame.classList.remove("is-telegram");
     playerFrame.hidden = true;
+    playerDialog.classList.remove("season-embed-player");
     playerFrame.classList.remove("is-loaded");
     playerLoading.hidden = false;
     video.hidden = episode.provider && episode.provider !== "direct";
@@ -2399,7 +2617,9 @@ function playEpisode(index, autoplay) {
             ? googleDrivePreviewUrl(episode.video_url)
             : episode.provider === "telegram"
                 ? null
-                : safeEmbedUrl(episode.video_url);
+                : episode.provider === "embedmovies"
+                    ? embedMoviesUrl(episode.video_url)
+                    : safeEmbedUrl(episode.video_url);
         if (episode.provider === "telegram" && telegramPost) {
             playerFrame.hidden = false;
             playerFrame.classList.add("is-telegram");
@@ -2441,7 +2661,9 @@ function playEpisode(index, autoplay) {
             document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
             openLink.href = episode.provider === "google_drive"
                 ? googleDrivePreviewUrl(episode.video_url)
-                : safeEmbedUrl(episode.video_url);
+                : episode.provider === "embedmovies"
+                    ? embedMoviesUrl(episode.video_url)
+                    : safeEmbedUrl(episode.video_url);
             openLink.hidden = false;
         }
         video.removeAttribute("src");
@@ -2509,6 +2731,9 @@ playerDialog.addEventListener("close", () => {
     telegramWidgetContainer.replaceChildren();
     telegramWidgetContainer.hidden = true;
     playerFrame.classList.remove("is-telegram");
+    playerFrame.hidden = true;
+    playerDialog.classList.remove("season-embed-player");
+    embed.onload = null;
     document.querySelector("#playerOpenLink").hidden = true;
     activePlayingEpisode = null;
     embed.hidden = true;
@@ -2580,6 +2805,13 @@ elements.ranking.addEventListener("keydown", event => {
 document.querySelector("#modalClose").addEventListener("click", () => elements.modal.close());
 adminAuditButton.addEventListener("click", openAdminAuditHistory);
 elements.modal.addEventListener("click", async event => {
+    const seasonPlayButton = event.target.closest("[data-play-season-embed]");
+    if (seasonPlayButton) {
+        const seasonEmbed = (activeAnime?.anime_season_embeds || [])
+            .find(embed => String(embed.id) === seasonPlayButton.dataset.playSeasonEmbed);
+        if (seasonEmbed) openSeasonEmbedPlayer(activeAnime, seasonEmbed);
+        return;
+    }
     const playButton = event.target.closest("[data-play-episode]");
     if (playButton) {
         const episodes = episodeList(activeAnime);
@@ -2589,6 +2821,26 @@ elements.modal.addEventListener("click", async event => {
     }
     if (event.target.closest("[data-add-episode]")) {
         await addEpisode(activeAnime);
+        return;
+    }
+    const addSeasonEmbedButton = event.target.closest("[data-add-season-embed]");
+    if (addSeasonEmbedButton) {
+        openSeasonEmbedForm(activeAnime, addSeasonEmbedButton.dataset.addSeasonEmbed || null);
+        return;
+    }
+    const editSeasonEmbedButton = event.target.closest("[data-edit-season-embed]");
+    if (editSeasonEmbedButton) {
+        await editSeasonEmbed(editSeasonEmbedButton.dataset.editSeasonEmbed);
+        return;
+    }
+    const publishSeasonEmbedButton = event.target.closest("[data-publish-season-embed]");
+    if (publishSeasonEmbedButton) {
+        await publishSeasonEmbed(publishSeasonEmbedButton.dataset.publishSeasonEmbed);
+        return;
+    }
+    const deleteSeasonEmbedButton = event.target.closest("[data-delete-season-embed]");
+    if (deleteSeasonEmbedButton) {
+        await removeSeasonEmbed(deleteSeasonEmbedButton.dataset.deleteSeasonEmbed);
         return;
     }
     if (event.target.closest("[data-edit-anime]")) {
