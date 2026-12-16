@@ -22,6 +22,9 @@ let searchTerm = "";
 let activeAnime = null;
 let activeEpisodeIndex = 0;
 let activePlayingEpisode = null;
+let activeEpisodeSources = [];
+let activeEpisodeSource = null;
+let activeEpisodeSourceIndex = 0;
 let reopenAnimeAfterPlayer = false;
 let profile = null;
 let profileAvatarUrl = null;
@@ -920,7 +923,7 @@ const episodeDialog = createDialog("form-modal", `
         <h2 id="episodeFormTitle">Adicionar episodio</h2>
         <details class="bulk-import-panel" id="bulkImportPanel">
             <summary>Importar vários episódios por arquivo</summary>
-            <p class="field-hint">CSV com temporada, episódio, título, URL e fonte; ou JSON com uma lista de episódios. Até 500 por importação.</p>
+            <p class="field-hint">CSV com temporada, episódio, título, URL e fonte; ou JSON com uma lista de episódios. Cada episódio importado terá uma fonte. Até 500 por importação.</p>
             <label>Publicação do lote
                 <select id="bulkEpisodePublicationStatus">
                     <option value="draft">Rascunho (só administradores)</option>
@@ -954,15 +957,6 @@ const episodeDialog = createDialog("form-modal", `
                 </span>
             </label>
         </div>
-        <label>Fonte do video
-            <select name="provider">
-                <option value="direct">Video direto (MP4/WebM)</option>
-                <option value="google_drive">Google Drive</option>
-                <option value="embed">YouTube / Vimeo (incorporado)</option>
-                <option value="telegram">Telegram (canal público)</option>
-                <option value="embedmovies">EmbedMovies (incorporado)</option>
-            </select>
-        </label>
         <label>Publicação
             <select name="publication_status">
                 <option value="draft">Rascunho (só administradores)</option>
@@ -972,11 +966,15 @@ const episodeDialog = createDialog("form-modal", `
         <label>Titulo do episodio
             <input name="title" type="text" maxlength="120" placeholder="Opcional">
         </label>
-        <label>Link do video
-            <input name="video_url" type="text" inputmode="url" required placeholder="URL HTTPS ou código iframe do EmbedMovies">
-        </label>
-        <p class="field-hint link-status" id="episodeLinkStatus" aria-live="polite">Cole uma URL HTTPS ou código iframe do EmbedMovies para validar.</p>
-        <p class="field-hint">Use links HTTPS. No Drive, permita acesso a quem tiver o link. YouTube/Vimeo aceitam links de vídeo; EmbedMovies aceita URL ou código iframe e salva somente o endereço autorizado. Disponibilize apenas conteúdo autorizado.</p>
+        <div class="episode-sources-editor">
+            <div class="episode-sources-heading">
+                <strong>Opções de reprodução</strong>
+                <span class="field-hint">Adicione uma ou mais fontes. O usuário poderá escolher no player; a primeira será selecionada inicialmente.</span>
+            </div>
+            <div id="episodeSourcesList"></div>
+            <button class="secondary-button" id="addEpisodeSource" type="button">+ Adicionar opção</button>
+        </div>
+        <p class="field-hint">Use URLs HTTPS. No Drive, permita acesso a quem tiver o link. Para Embed, use uma URL ou código iframe do EmbedMovies. Disponibilize apenas conteúdo autorizado.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar episodio</button>
     </form>
@@ -1047,6 +1045,9 @@ const playerDialog = createDialog("player-modal", `
         <div class="player-toolbar">
             <label class="player-select-label">Episodio
                 <select id="playerEpisodeSelect"></select>
+            </label>
+            <label class="player-select-label player-source-label" id="playerSourceLabel" hidden>Reprodutor
+                <select id="playerSourceSelect"></select>
             </label>
             <label class="player-select-label" id="playbackRateLabel">Velocidade
                 <select id="playbackRate">
@@ -2076,10 +2077,110 @@ function openAnimeModal(anime) {
     if (isAdmin) void loadAnimeAudit(anime.id);
 }
 
+const episodeSourcesList = episodeDialog.querySelector("#episodeSourcesList");
+const editableEpisodeProviders = [
+    ["direct", "Player nativo (MP4/WebM)"],
+    ["embedmovies", "Embed (EmbedMovies)"],
+    ["vimeo", "Vimeo"],
+    ["google_drive", "Google Drive"]
+];
+
+function episodeProviderLabel(provider) {
+    return ({
+        direct: "Player nativo",
+        embedmovies: "Embed",
+        vimeo: "Vimeo",
+        google_drive: "Google Drive",
+        embed: "Fonte antiga",
+        telegram: "Fonte antiga"
+    })[provider] || "Fonte";
+}
+
+function episodeSourceRowHtml(source = {}) {
+    const provider = String(source.provider || "direct");
+    const options = [...editableEpisodeProviders];
+    const legacyProvider = ["embed", "telegram"].includes(provider) ? provider : "";
+    if (!options.some(([value]) => value === provider)) {
+        options.push([provider, "Fonte antiga (substitua ou remova)"]);
+    }
+    return `
+        <div class="episode-source-row"${legacyProvider ? ` data-legacy-provider="${legacyProvider}"` : ""}>
+            <div class="form-row two-column">
+                <label>Reprodutor
+                    <select data-source-provider required>
+                        ${options.map(([value, label]) => `<option value="${escapeHtml(value)}"${value === provider ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+                    </select>
+                </label>
+                <label>Link
+                    <input data-source-url type="text" inputmode="url" required value="${escapeHtml(source.video_url || "")}" placeholder="URL HTTPS">
+                </label>
+            </div>
+            <p class="field-hint link-status" data-source-status aria-live="polite"></p>
+            <button class="episode-source-remove" type="button" data-remove-episode-source>Remover opção</button>
+        </div>
+    `;
+}
+
+function addEpisodeSourceRow(source) {
+    episodeSourcesList.insertAdjacentHTML("beforeend", episodeSourceRowHtml(source));
+    updateEpisodeSourceStatus(episodeSourcesList.lastElementChild, false);
+}
+
+function updateEpisodeSourceStatus(row, allowDetection) {
+    const providerSelect = row.querySelector("[data-source-provider]");
+    const urlInput = row.querySelector("[data-source-url]");
+    const status = row.querySelector("[data-source-status]");
+    const value = urlInput.value.trim();
+    if (!value) {
+        status.textContent = "Informe a URL HTTPS desta fonte.";
+        status.dataset.kind = "";
+        return;
+    }
+
+    const detectedProvider = detectEpisodeProvider(value);
+    if (allowDetection && detectedProvider &&
+        [...providerSelect.options].some(option => option.value === detectedProvider)) {
+        providerSelect.value = detectedProvider;
+    }
+    const provider = providerSelect.value;
+    const normalizedUrl = normalizedEpisodeVideoUrl(value, provider);
+    if (!normalizedUrl) {
+        status.textContent = provider === "google_drive"
+            ? "Use um link compartilhável válido do Google Drive."
+            : provider === "vimeo"
+                ? "Use um link válido de vídeo do Vimeo."
+                : provider === "embedmovies"
+                    ? "Use HTTPS com endereço em embedmovies.org ou myembed.biz (ou subdomínio)."
+                    : provider === "embed" || provider === "telegram"
+                        ? "Essa fonte antiga precisa ser substituída por uma opção disponível."
+                        : "Link inválido para este reprodutor. Confira HTTPS e o formato do vídeo.";
+        status.dataset.kind = "error";
+        return;
+    }
+
+    status.dataset.kind = "success";
+    status.textContent = provider === "google_drive"
+        ? "Confirme que o arquivo permite acesso a quem tem o link."
+        : provider === "embedmovies"
+            ? "Embed reconhecido; será usado somente o endereço seguro do iframe."
+            : provider === "vimeo"
+                ? "Link do Vimeo reconhecido."
+                : "Fonte pronta. Confirme se o vídeo está acessível.";
+}
+
+function episodeSourcesForForm(episode) {
+    if (!episode) return [{ provider: "direct", video_url: "" }];
+    return [
+        { provider: episode.provider || "direct", video_url: episode.video_url || "" },
+        ...(Array.isArray(episode.alternate_sources) ? episode.alternate_sources : [])
+    ];
+}
+
 async function addEpisode(anime, episode = null) {
     const form = episodeDialog.querySelector("#addEpisodeForm");
     episodeDialog.querySelector(".form-message").textContent = "";
     form.reset();
+    episodeSourcesList.replaceChildren();
     form.dataset.animeId = anime.id;
     document.querySelector("#bulkEpisodesFile").value = "";
     document.querySelector("#bulkImportStatus").textContent = "";
@@ -2095,17 +2196,16 @@ async function addEpisode(anime, episode = null) {
         form.elements.season_number.value = episode.season_number || 1;
         form.elements.episode_number.value = episode.episode_number;
         form.elements.title.value = episode.title || "";
-        form.elements.provider.value = episode.provider || "direct";
         form.elements.publication_status.value = episode.publication_status || "published";
-        form.elements.video_url.value = episode.video_url || "";
+        episodeSourcesForForm(episode).forEach(addEpisodeSourceRow);
         episodeDialog.querySelector("#episodeFormTitle").textContent = "Editar episodio";
     } else {
         delete form.dataset.episodeId;
         const seasons = episodeList(anime).map(item => Number(item.season_number || 1));
         form.elements.season_number.value = seasons.length ? Math.max(...seasons) : 1;
+        addEpisodeSourceRow();
         episodeDialog.querySelector("#episodeFormTitle").textContent = "Adicionar episodio";
     }
-    updateEpisodeLinkStatus(false);
     episodeDialog.showModal();
 }
 
@@ -2244,6 +2344,14 @@ function safeEmbedUrl(value) {
     return null;
 }
 
+function vimeoEmbedUrl(value) {
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+    if (!["vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) return null;
+    return safeEmbedUrl(secureUrl);
+}
+
 function telegramPostPath(value) {
     const secureUrl = getSecureWebUrl(value);
     if (!secureUrl) return null;
@@ -2260,7 +2368,8 @@ function detectEpisodeProvider(value) {
     const url = new URL(secureUrl);
     if (url.hostname === "drive.google.com") return "google_drive";
     if (telegramPostPath(secureUrl)) return "telegram";
-    if (["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com", "vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) {
+    if (["vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) return "vimeo";
+    if (["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].includes(url.hostname)) {
         return "embed";
     }
     if (/\.(mp4|webm)$/i.test(url.pathname)) return "direct";
@@ -2273,53 +2382,13 @@ function normalizedEpisodeVideoUrl(value, provider) {
     if (!secureUrl) return null;
     if (provider === "google_drive") return googleDrivePreviewUrl(secureUrl) ? secureUrl : null;
     if (provider === "telegram") return telegramPostPath(secureUrl) ? secureUrl : null;
+    if (provider === "vimeo") return vimeoEmbedUrl(secureUrl);
     if (provider === "embed") return safeEmbedUrl(secureUrl);
-    if (provider === "direct") return secureUrl;
+    if (provider === "direct") {
+        const detectedProvider = detectEpisodeProvider(secureUrl);
+        return detectedProvider && detectedProvider !== "direct" ? null : secureUrl;
+    }
     return null;
-}
-
-function updateEpisodeLinkStatus(allowDetection) {
-    const input = episodeDialog.querySelector('input[name="video_url"]');
-    const providerSelect = episodeDialog.querySelector('select[name="provider"]');
-    const status = document.querySelector("#episodeLinkStatus");
-    const value = input.value.trim();
-    if (!value) {
-        status.textContent = "Cole uma URL HTTPS ou código iframe do EmbedMovies para validar.";
-        status.dataset.kind = "";
-        return;
-    }
-    const detectedProvider = detectEpisodeProvider(value);
-    if (allowDetection && detectedProvider) providerSelect.value = detectedProvider;
-    const provider = providerSelect.value;
-    const normalizedUrl = normalizedEpisodeVideoUrl(value, provider);
-    if (!normalizedUrl) {
-        status.textContent = provider === "google_drive"
-            ? "Esse link não parece ser um arquivo compartilhável válido do Google Drive."
-            : provider === "embed"
-                ? "Incorporação disponível apenas para vídeos válidos do YouTube ou Vimeo."
-                : provider === "telegram"
-                    ? "Use o link de uma publicação de vídeo em canal público do Telegram."
-                    : provider === "embedmovies"
-                        ? "Use HTTPS com src em embedmovies.org ou myembed.biz (ou subdomínio)."
-                        : "Link inválido: use HTTPS, sem usuário ou senha; vídeo direto deve ser MP4 ou WebM.";
-        status.dataset.kind = "error";
-        return;
-    }
-    status.dataset.kind = "success";
-    if (provider === "google_drive") {
-        status.textContent = "Google Drive reconhecido. Confirme que o arquivo permite acesso a quem tem o link.";
-    } else if (provider === "embed") {
-        status.textContent = "YouTube/Vimeo reconhecido e link de incorporação válido.";
-    } else if (provider === "telegram") {
-        status.textContent = "Publicação pública do Telegram reconhecida.";
-    } else if (provider === "embedmovies") {
-        status.textContent = "EmbedMovies reconhecido. Será usado somente o endereço iframe seguro.";
-    } else if (!/\.(mp4|webm)$/i.test(new URL(normalizedUrl).pathname)) {
-        status.dataset.kind = "warning";
-        status.textContent = "URL HTTPS válida. Confirme que o servidor entrega vídeo MP4/WebM e permite reprodução.";
-    } else {
-        status.textContent = "Link HTTPS de vídeo MP4/WebM reconhecido.";
-    }
 }
 
 function normalizeImportHeader(value) {
@@ -2422,18 +2491,19 @@ function prepareBulkEpisodes(records, anime) {
             video_direto: "direct",
             google_drive: "google_drive",
             drive: "google_drive",
-            telegram: "telegram",
-            telegram_embed: "telegram",
             embedmovies: "embedmovies",
             embed_movies: "embedmovies",
             embed: "embed",
             youtube: "embed",
-            vimeo: "embed"
+            vimeo: "vimeo"
         };
         const provider = providerValue
             ? providerAliases[providerValue]
             : detectEpisodeProvider(rawUrl) || "direct";
         if (!provider) throw new Error(`${rowLabel}: fonte "${providerValue}" não reconhecida.`);
+        if (provider === "telegram") {
+            throw new Error(`${rowLabel}: Telegram não está mais disponível para novos episódios.`);
+        }
         const videoUrl = normalizedEpisodeVideoUrl(rawUrl, provider);
         if (!videoUrl) {
             throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS e o domínio esperado para essa fonte.`);
@@ -2557,41 +2627,67 @@ bulkImportButton.addEventListener("click", async () => {
     if (updatedAnime) openAnimeModal(updatedAnime);
 });
 
-episodeDialog.querySelector('input[name="video_url"]').addEventListener("input", () => updateEpisodeLinkStatus(true));
-episodeDialog.querySelector('select[name="provider"]').addEventListener("change", () => updateEpisodeLinkStatus(false));
+episodeSourcesList.addEventListener("input", event => {
+    const row = event.target.closest(".episode-source-row");
+    if (row && event.target.matches("[data-source-url]")) updateEpisodeSourceStatus(row, true);
+});
+episodeSourcesList.addEventListener("change", event => {
+    const row = event.target.closest(".episode-source-row");
+    if (row && event.target.matches("[data-source-provider]")) updateEpisodeSourceStatus(row, false);
+});
+episodeSourcesList.addEventListener("click", event => {
+    const removeButton = event.target.closest("[data-remove-episode-source]");
+    if (!removeButton) return;
+    const rows = episodeSourcesList.querySelectorAll(".episode-source-row");
+    if (rows.length === 1) {
+        episodeDialog.querySelector(".form-message").textContent = "Cada episódio precisa ter pelo menos uma opção de reprodução.";
+        return;
+    }
+    removeButton.closest(".episode-source-row").remove();
+});
+episodeDialog.querySelector("#addEpisodeSource").addEventListener("click", () => {
+    episodeDialog.querySelector(".form-message").textContent = "";
+    addEpisodeSourceRow();
+});
 
 episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const data = new FormData(form);
-    const rawVideoUrl = String(data.get("video_url")).trim();
-    const provider = String(data.get("provider"));
     const message = episodeDialog.querySelector(".form-message");
-    if (!["direct", "google_drive", "embed", "telegram", "embedmovies"].includes(provider)) {
-        message.textContent = "Escolha uma fonte de video valida.";
+    const sourceRows = [...episodeSourcesList.querySelectorAll(".episode-source-row")];
+    if (!sourceRows.length) {
+        message.textContent = "Adicione pelo menos uma opção de reprodução.";
         return;
     }
-    const videoUrl = normalizedEpisodeVideoUrl(rawVideoUrl, provider);
-    if (!videoUrl) {
-        message.textContent = provider === "embedmovies"
-            ? "Use HTTPS com src em embedmovies.org ou myembed.biz (ou subdomínio)."
-            : provider === "google_drive"
-                ? "Use um link compartilhável válido do Google Drive (drive.google.com)."
-                : provider === "embed"
-                    ? "Incorporados aceitam links de vídeos do YouTube ou Vimeo."
-                    : provider === "telegram"
-                        ? "Use o link de uma publicação de vídeo em canal público do Telegram."
-                        : "Use uma URL HTTPS válida; vídeos diretos devem servir MP4 ou WebM.";
-        return;
+    const sources = [];
+    for (const [index, row] of sourceRows.entries()) {
+        const provider = row.querySelector("[data-source-provider]").value;
+        const rawUrl = row.querySelector("[data-source-url]").value.trim();
+        const isNewProvider = editableEpisodeProviders.some(([value]) => value === provider);
+        const isExistingLegacyProvider = Boolean(form.dataset.episodeId) &&
+            row.dataset.legacyProvider === provider &&
+            ["embed", "telegram"].includes(provider);
+        const videoUrl = isNewProvider || isExistingLegacyProvider
+            ? normalizedEpisodeVideoUrl(rawUrl, provider)
+            : null;
+        if (!videoUrl) {
+            updateEpisodeSourceStatus(row, false);
+            message.textContent = `Corrija a opção de reprodução ${index + 1} antes de salvar.`;
+            row.querySelector("[data-source-url]").focus();
+            return;
+        }
+        sources.push({ provider, video_url: videoUrl });
     }
     const episode = {
         anime_id: form.dataset.animeId,
         season_number: Number(data.get("season_number")),
         episode_number: Number(data.get("episode_number")),
         title: String(data.get("title")).trim(),
-        video_url: videoUrl,
-        provider,
+        video_url: sources[0].video_url,
+        provider: sources[0].provider,
+        alternate_sources: sources.slice(1),
         publication_status: String(data.get("publication_status"))
     };
     const query = form.dataset.episodeId
@@ -2599,7 +2695,9 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
         : supabaseClient.from("anime_episodes").insert(episode);
     const { error } = await query;
     if (error) {
-        message.textContent = "Nao foi possivel salvar. Confira se esse episodio ja existe nesta temporada.";
+        message.textContent = /alternate_sources|anime_episodes_(provider|vimeo_url)_check/i.test(String(error.message || ""))
+            ? "Atualize o banco executando o supabase-setup.sql atualizado no SQL Editor do Supabase."
+            : "Nao foi possivel salvar. Confira se esse episodio ja existe nesta temporada.";
         console.error("Falha ao salvar episodio.", error);
         return;
     }
@@ -2912,12 +3010,12 @@ function updateWatchHistoryProgress(episode, position, duration) {
     if (profileDialog.open) renderProfileCollections();
 }
 
-function saveEpisodeProgress(episode, position, duration, force = false) {
+function saveEpisodeProgress(episode, position, duration, force = false, sourceProvider = activeEpisodeSource?.provider) {
     const currentPosition = Number(position);
     const currentDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
         ? Number(duration)
         : null;
-    if (!episode || episode.provider && episode.provider !== "direct" || !Number.isFinite(currentPosition) || currentPosition < 1) {
+    if (!episode || sourceProvider !== "direct" || !Number.isFinite(currentPosition) || currentPosition < 1) {
         return Promise.resolve();
     }
 
@@ -2984,6 +3082,34 @@ function syncPlayerNavigation() {
     document.querySelector("#playerEpisodeSelect").value = String(activeEpisodeIndex);
 }
 
+function playbackSourcesForEpisode(episode) {
+    const sources = [
+        { provider: episode.provider || "direct", video_url: episode.video_url },
+        ...(Array.isArray(episode.alternate_sources) ? episode.alternate_sources : [])
+    ];
+    return sources.flatMap(source => {
+        const provider = String(source?.provider || "");
+        const videoUrl = normalizedEpisodeVideoUrl(source?.video_url, provider);
+        return videoUrl ? [{ provider, video_url: videoUrl }] : [];
+    });
+}
+
+function syncPlayerSourcePicker(sources, selectedIndex = 0) {
+    const select = document.querySelector("#playerSourceSelect");
+    const label = document.querySelector("#playerSourceLabel");
+    const totals = new Map();
+    const seen = new Map();
+    sources.forEach(source => totals.set(source.provider, (totals.get(source.provider) || 0) + 1));
+    select.innerHTML = sources.map((source, index) => {
+        const occurrence = (seen.get(source.provider) || 0) + 1;
+        seen.set(source.provider, occurrence);
+        const suffix = totals.get(source.provider) > 1 ? ` ${occurrence}` : "";
+        return `<option value="${index}">${escapeHtml(episodeProviderLabel(source.provider) + suffix)}</option>`;
+    }).join("");
+    select.value = String(selectedIndex);
+    label.hidden = sources.length < 2;
+}
+
 function openEpisodePlayer(anime, episodeId) {
     const episodes = episodeList(anime);
     const episodeIndex = episodes.findIndex(episode => String(episode.id) === String(episodeId));
@@ -3005,6 +3131,8 @@ function openSeasonEmbedPlayer(anime, seasonEmbed) {
     if (elements.modal.open) elements.modal.close();
     reopenAnimeAfterPlayer = true;
     activePlayingEpisode = null;
+    activeEpisodeSources = [];
+    activeEpisodeSource = null;
     activeEpisodeIndex = -1;
     playerDialog.classList.add("season-embed-player");
     const video = document.querySelector("#animeVideo");
@@ -3017,6 +3145,8 @@ function openSeasonEmbedPlayer(anime, seasonEmbed) {
     video.load();
     video.hidden = true;
     document.querySelector("#playbackRateLabel").hidden = true;
+    document.querySelector("#playerSourceLabel").hidden = true;
+    document.querySelector("#playerSourceSelect").replaceChildren();
     document.querySelector("#playerAnimeTitle").textContent = anime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${seasonEmbed.season_number} completa`;
     document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
@@ -3035,25 +3165,84 @@ function openSeasonEmbedPlayer(anime, seasonEmbed) {
     playerDialog.showModal();
 }
 
-function playEpisode(index, autoplay) {
+function playEpisode(index, autoplay, requestedSourceIndex = 0) {
     const episodes = episodeList(activeAnime);
     if (index < 0 || index >= episodes.length) return;
     const episode = episodes[index];
     const video = document.querySelector("#animeVideo");
-    if (activePlayingEpisode && String(activePlayingEpisode.id) !== String(episode.id)) {
-        void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true);
+    const sameEpisode = activePlayingEpisode && String(activePlayingEpisode.id) === String(episode.id);
+    const sources = playbackSourcesForEpisode(episode);
+    if (!sources.length) {
+        if (activePlayingEpisode && !sameEpisode) {
+            void saveEpisodeProgress(
+                activePlayingEpisode,
+                video.currentTime,
+                video.duration,
+                true,
+                activeEpisodeSource?.provider
+            );
+        }
+        video.pause();
+        video.onloadedmetadata = null;
+        video.onerror = null;
+        video.onended = null;
+        video.removeAttribute("src");
+        video.load();
+        video.hidden = true;
+        document.querySelector("#playbackRateLabel").hidden = true;
+        document.querySelector("#playerSourceLabel").hidden = true;
+        document.querySelector("#playerSourceSelect").replaceChildren();
+        const embed = document.querySelector("#episodeEmbed");
+        const playerFrame = document.querySelector("#playerFrame");
+        const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
+        embed.removeAttribute("src");
+        embed.onload = null;
+        embed.hidden = true;
+        telegramWidgetContainer.replaceChildren();
+        telegramWidgetContainer.hidden = true;
+        playerFrame.classList.remove("is-telegram", "is-loaded");
+        playerFrame.hidden = true;
+        playerDialog.classList.remove("season-embed-player");
+        document.querySelector("#playerMessage").textContent = "Este episódio não tem uma opção de reprodução válida.";
+        activeEpisodeIndex = index;
+        activePlayingEpisode = episode;
+        activeEpisodeSources = [];
+        activeEpisodeSource = null;
+        activeEpisodeSourceIndex = 0;
+        syncPlayerNavigation();
+        return;
+    }
+    const sourceIndex = Number.isInteger(requestedSourceIndex) &&
+        requestedSourceIndex >= 0 && requestedSourceIndex < sources.length
+        ? requestedSourceIndex
+        : 0;
+    const source = sources[sourceIndex];
+    if (activePlayingEpisode && (!sameEpisode || activeEpisodeSourceIndex !== sourceIndex)) {
+        void saveEpisodeProgress(
+            activePlayingEpisode,
+            video.currentTime,
+            video.duration,
+            true,
+            activeEpisodeSource?.provider
+        );
+        if (sameEpisode) lastProgressSyncAt = 0;
     }
     activePlayingEpisode = episode;
+    activeEpisodeSources = sources;
+    activeEpisodeSourceIndex = sourceIndex;
+    activeEpisodeSource = source;
     activeEpisodeIndex = index;
     playerDialog.classList.remove("season-embed-player");
-    lastProgressSyncAt = 0;
-    recordEpisodeView(episode).catch(error => {
-        console.error("Falha inesperada ao salvar o histórico.", error);
-        if (profileDialog.open) {
-            profileDialog.querySelector("#profileMessage").textContent =
-                "Não foi possível salvar o histórico deste episódio.";
-        }
-    });
+    if (!sameEpisode) {
+        lastProgressSyncAt = 0;
+        recordEpisodeView(episode).catch(error => {
+            console.error("Falha inesperada ao salvar o histórico.", error);
+            if (profileDialog.open) {
+                profileDialog.querySelector("#profileMessage").textContent =
+                    "Não foi possível salvar o histórico deste episódio.";
+            }
+        });
+    }
     const embed = document.querySelector("#episodeEmbed");
     const playerFrame = document.querySelector("#playerFrame");
     const playerLoading = document.querySelector("#playerLoading");
@@ -3075,18 +3264,23 @@ function playEpisode(index, autoplay) {
     playerDialog.classList.remove("season-embed-player");
     playerFrame.classList.remove("is-loaded");
     playerLoading.hidden = false;
-    video.hidden = episode.provider && episode.provider !== "direct";
+    video.hidden = source.provider !== "direct";
     document.querySelector("#playbackRateLabel").hidden = video.hidden;
+    syncPlayerSourcePicker(sources, sourceIndex);
     if (video.hidden) {
-        const telegramPost = episode.provider === "telegram" ? telegramPostPath(episode.video_url) : null;
-        const embedUrl = episode.provider === "google_drive"
-            ? googleDrivePreviewUrl(episode.video_url)
-            : episode.provider === "telegram"
+        const telegramPost = source.provider === "telegram" ? telegramPostPath(source.video_url) : null;
+        const embedUrl = source.provider === "google_drive"
+            ? googleDrivePreviewUrl(source.video_url)
+            : source.provider === "telegram"
                 ? null
-                : episode.provider === "embedmovies"
-                    ? embedMoviesUrl(episode.video_url)
-                    : safeEmbedUrl(episode.video_url);
-        if (episode.provider === "telegram" && telegramPost) {
+                : source.provider === "embedmovies"
+                    ? embedMoviesUrl(source.video_url)
+                    : source.provider === "vimeo"
+                        ? vimeoEmbedUrl(source.video_url)
+                        : source.provider === "embed"
+                            ? safeEmbedUrl(source.video_url)
+                            : null;
+        if (source.provider === "telegram" && telegramPost) {
             playerFrame.hidden = false;
             playerFrame.classList.add("is-telegram");
             telegramWidgetContainer.hidden = false;
@@ -3127,7 +3321,7 @@ function playEpisode(index, autoplay) {
         video.removeAttribute("src");
         video.load();
     } else {
-        video.src = episode.video_url;
+        video.src = source.video_url;
         video.load();
         video.onloadedmetadata = async () => {
             const progress = await loadSavedEpisodeProgress(episode);
@@ -3169,6 +3363,11 @@ document.querySelector("#playbackRate").addEventListener("change", event => {
     document.querySelector("#animeVideo").playbackRate = Number(event.target.value);
 });
 document.querySelector("#playerEpisodeSelect").addEventListener("change", event => playEpisode(Number(event.target.value), true));
+document.querySelector("#playerSourceSelect").addEventListener("change", event => {
+    const sourceIndex = Number(event.target.value);
+    if (!activePlayingEpisode || sourceIndex === activeEpisodeSourceIndex) return;
+    playEpisode(activeEpisodeIndex, true, sourceIndex);
+});
 document.querySelector("#previousEpisode").addEventListener("click", () => playEpisode(activeEpisodeIndex - 1, true));
 document.querySelector("#nextEpisode").addEventListener("click", () => playEpisode(activeEpisodeIndex + 1, true));
 
@@ -3178,7 +3377,7 @@ playerDialog.addEventListener("close", () => {
     const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
     const playerFrame = document.querySelector("#playerFrame");
     if (activePlayingEpisode) {
-        void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true);
+        void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true, activeEpisodeSource?.provider);
     }
     video.pause();
     video.hidden = false;
@@ -3191,8 +3390,13 @@ playerDialog.addEventListener("close", () => {
     playerFrame.classList.remove("is-telegram");
     playerFrame.hidden = true;
     playerDialog.classList.remove("season-embed-player");
+    document.querySelector("#playerSourceLabel").hidden = true;
+    document.querySelector("#playerSourceSelect").replaceChildren();
     embed.onload = null;
     activePlayingEpisode = null;
+    activeEpisodeSources = [];
+    activeEpisodeSource = null;
+    activeEpisodeSourceIndex = 0;
     embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
     reopenAnimeAfterPlayer = false;
