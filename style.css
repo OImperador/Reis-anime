@@ -948,10 +948,21 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .backend-status.success { border-color: #42c98b; }
 .backend-status.error { border-color: var(--accent); color: var(--text); }
-.episode-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 20px; }
+.episode-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 20px; }
 .episode-heading h3 { margin: 0; font-family: "Oswald", sans-serif; font-size: 21px; text-transform: uppercase; }
 .season-group { margin-top: 14px; }
-.season-group h4 { margin: 0 0 8px; color: var(--accent); font-family: "Oswald", sans-serif; font-size: 17px; }
+.season-group-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.season-group h4 { margin: 0 8px 0 0; color: var(--accent); font-family: "Oswald", sans-serif; font-size: 17px; }
+.season-embed-play {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 10px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+}
+.season-embed-play:hover { border-color: var(--accent); }
 .anime-genres { display: flex; flex-wrap: wrap; gap: 6px; }
 .anime-genres span { border: 1px solid var(--line); border-radius: 12px; padding: 3px 8px; font-size: 11px; }
 .small-action {
@@ -1096,6 +1107,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .player-navigation { display: flex; justify-content: space-between; gap: 10px; }
 .player-navigation button:disabled { opacity: .45; cursor: not-allowed; }
+.player-modal.season-embed-player .player-select-label:first-child,
+.player-modal.season-embed-player .player-navigation { display: none; }
 
 @media (max-width: 1100px) {
     .anime-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
