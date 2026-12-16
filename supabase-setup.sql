@@ -28,6 +28,7 @@ create table if not exists public.anime_episodes (
     title text not null default '',
     video_url text not null check (video_url ~* '^https?://'),
     provider text not null default 'direct',
+    alternate_sources jsonb not null default '[]'::jsonb,
     publication_status text not null default 'draft',
     created_at timestamptz not null default now(),
     unique (anime_id, season_number, episode_number)
@@ -102,6 +103,7 @@ alter table public.animes add column if not exists age_rating text not null defa
 alter table public.animes add column if not exists publication_status text;
 alter table public.anime_episodes add column if not exists season_number integer not null default 1;
 alter table public.anime_episodes add column if not exists provider text not null default 'direct';
+alter table public.anime_episodes add column if not exists alternate_sources jsonb not null default '[]'::jsonb;
 alter table public.anime_episodes add column if not exists publication_status text;
 alter table public.watch_history add column if not exists position_seconds numeric(10, 3) not null default 0;
 alter table public.watch_history add column if not exists duration_seconds numeric(10, 3);
@@ -121,14 +123,76 @@ alter table public.anime_episodes add constraint anime_episodes_anime_id_season_
 alter table public.anime_episodes drop constraint if exists anime_episodes_season_number_check;
 alter table public.anime_episodes add constraint anime_episodes_season_number_check
     check (season_number > 0);
+
+create or replace function public.valid_episode_alternate_sources(source_list jsonb)
+returns boolean
+language plpgsql
+immutable
+set search_path = pg_catalog
+as $$
+declare
+    source_item jsonb;
+    source_provider text;
+    source_url text;
+begin
+    if jsonb_typeof(source_list) is distinct from 'array' then
+        return false;
+    end if;
+
+    for source_item in
+        select item.value from jsonb_array_elements(source_list) as item(value)
+    loop
+        if jsonb_typeof(source_item) is distinct from 'object' then
+            return false;
+        end if;
+        source_provider := source_item ->> 'provider';
+        source_url := source_item ->> 'video_url';
+        if source_provider is null
+            or source_provider not in ('direct', 'google_drive', 'vimeo', 'embedmovies')
+            or source_url is null
+            or source_url !~* '^https://'
+        then
+            return false;
+        end if;
+        if source_provider = 'google_drive'
+            and source_url !~* '^https://drive\.google\.com/'
+        then
+            return false;
+        end if;
+        if source_provider = 'vimeo'
+            and source_url !~* '^https://(www\.)?vimeo\.com/[0-9]+(/|[?#]|$)|^https://player\.vimeo\.com/video/[0-9]+(/|[?#]|$)'
+        then
+            return false;
+        end if;
+        if source_provider = 'embedmovies'
+            and source_url !~* '^https://([a-z0-9-]+\.)*(embedmovies\.org|myembed\.biz)(/|[?#]|$)'
+        then
+            return false;
+        end if;
+    end loop;
+
+    return true;
+end;
+$$;
+
+alter table public.anime_episodes drop constraint if exists anime_episodes_alternate_sources_check;
+alter table public.anime_episodes add constraint anime_episodes_alternate_sources_check
+    check (public.valid_episode_alternate_sources(alternate_sources));
+
 alter table public.anime_episodes drop constraint if exists anime_episodes_provider_check;
 alter table public.anime_episodes add constraint anime_episodes_provider_check
-    check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies'));
+    check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies', 'vimeo'));
 alter table public.anime_episodes drop constraint if exists anime_episodes_embedmovies_url_check;
 alter table public.anime_episodes add constraint anime_episodes_embedmovies_url_check
     check (
         provider <> 'embedmovies'
         or video_url ~* '^https://([a-z0-9-]+\.)*(embedmovies\.org|myembed\.biz)(/|[?#]|$)'
+    );
+alter table public.anime_episodes drop constraint if exists anime_episodes_vimeo_url_check;
+alter table public.anime_episodes add constraint anime_episodes_vimeo_url_check
+    check (
+        provider <> 'vimeo'
+        or video_url ~* '^https://(www\.)?vimeo\.com/[0-9]+(/|[?#]|$)|^https://player\.vimeo\.com/video/[0-9]+(/|[?#]|$)'
     );
 alter table public.animes drop constraint if exists animes_publication_status_check;
 alter table public.animes add constraint animes_publication_status_check
