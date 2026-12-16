@@ -106,6 +106,9 @@ const requiredFrontendFeatures = [
     'from("anime_season_embeds")',
     "embedMoviesUrl",
     "data-play-season-embed",
+    "data-generate-season-episodes",
+    "embedMoviesSeriesDetails",
+    "embedMoviesEpisodeUrl",
     "https://*.embedmovies.org",
     "https://*.myembed.biz"
 ];
