@@ -122,6 +122,166 @@ function exactAnimeMetadataMatches(candidates, query) {
     ].some(title => normalizeAnimeMetadataTitle(title) === normalizedQuery));
 }
 
+function normalizeKitsuAnime(anime, included = []) {
+    const attributes = anime?.attributes;
+    if (!attributes) return null;
+    const titles = attributes.titles || {};
+    const subtype = String(attributes.subtype || attributes.showType || "").toLowerCase();
+    const status = String(attributes.status || "").toLowerCase();
+    const rating = attributes.averageRating == null ? NaN : Number(attributes.averageRating);
+    const year = Number(String(attributes.startDate || "").slice(0, 4));
+    const type = ({
+        tv: "TV",
+        movie: "Movie",
+        ova: "OVA",
+        ona: "ONA",
+        special: "Special"
+    })[subtype] || "Special";
+    const normalizedStatus = status === "current"
+        ? "Currently Airing"
+        : status === "upcoming"
+            ? "Not yet aired"
+            : "Finished Airing";
+    const genres = included
+        .filter(item => item.type === "genres" && item.attributes?.name)
+        .map(item => ({ name: item.attributes.name }));
+    const poster = attributes.posterImage?.large || attributes.posterImage?.original || "";
+
+    return {
+        title: attributes.canonicalTitle || titles.en_jp || titles.en || "",
+        title_english: titles.en || titles.en_jp || attributes.canonicalTitle || "",
+        title_japanese: titles.ja_jp || "",
+        title_synonyms: Array.isArray(attributes.abbreviatedTitles) ? attributes.abbreviatedTitles : [],
+        type,
+        year: Number.isInteger(year) && year >= 1900 ? year : null,
+        score: Number.isFinite(rating) ? Number((rating / 10).toFixed(1)) : null,
+        images: { webp: { large_image_url: poster } },
+        synopsis: attributes.synopsis || "",
+        status: normalizedStatus,
+        rating: attributes.ageRating || "",
+        genres,
+        explicit_genres: [],
+        themes: [],
+        demographics: [],
+        metadata_source: "Kitsu"
+    };
+}
+
+function normalizeAniListAnime(anime) {
+    if (!anime) return null;
+    const titles = anime.title || {};
+    const type = ({
+        TV: "TV",
+        TV_SHORT: "TV",
+        MOVIE: "Movie",
+        SPECIAL: "Special",
+        OVA: "OVA",
+        ONA: "ONA"
+    })[anime.format] || "Special";
+    const status = ({
+        RELEASING: "Currently Airing",
+        NOT_YET_RELEASED: "Not yet aired",
+        FINISHED: "Finished Airing",
+        CANCELLED: "Finished Airing"
+    })[anime.status] || "Finished Airing";
+    const score = anime.averageScore == null ? NaN : Number(anime.averageScore);
+    const poster = anime.coverImage?.extraLarge || anime.coverImage?.large || "";
+
+    return {
+        title: titles.romaji || titles.english || titles.native || "",
+        title_english: titles.english || titles.romaji || "",
+        title_japanese: titles.native || "",
+        title_synonyms: Array.isArray(anime.synonyms) ? anime.synonyms : [],
+        type,
+        year: Number.isInteger(anime.startDate?.year) ? anime.startDate.year : null,
+        score: Number.isFinite(score) ? Number((score / 10).toFixed(1)) : null,
+        images: { webp: { large_image_url: poster } },
+        synopsis: anime.description || "",
+        status,
+        rating: "",
+        genres: (Array.isArray(anime.genres) ? anime.genres : []).map(name => ({ name })),
+        explicit_genres: [],
+        themes: [],
+        demographics: [],
+        metadata_source: "AniList"
+    };
+}
+
+async function searchJikanMetadata(query) {
+    const params = new URLSearchParams({ q: query, limit: "5", sfw: "true" });
+    let result;
+    try {
+        const response = await fetch(`https://api.jikan.moe/v4/anime?${params}`);
+        if (!response.ok) {
+            if (response.status === 429) throw new Error("Limite de buscas atingido.");
+            throw new Error(`Jikan respondeu com erro (${response.status}).`);
+        }
+        result = await response.json();
+    } catch (directError) {
+        const isNetworkError = directError instanceof TypeError ||
+            ["AbortError", "TimeoutError"].includes(directError?.name);
+        if (!isNetworkError || !supabaseClient) throw directError;
+        const { data, error } = await supabaseClient.functions.invoke("jikan-search", {
+            body: { query }
+        });
+        if (error) {
+            const status = error.context?.status;
+            throw new Error(`A busca pelo Supabase falhou${status ? ` (${status})` : ""}.`);
+        }
+        result = data;
+    }
+
+    if (!result || !Array.isArray(result.data)) {
+        throw new Error("Jikan respondeu em um formato inválido.");
+    }
+    return result.data.map(candidate => ({ ...candidate, metadata_source: "Jikan" }));
+}
+
+async function searchKitsuMetadata(query) {
+    const url = new URL("https://kitsu.io/api/edge/anime");
+    url.search = new URLSearchParams({
+        "filter[text]": query,
+        "page[limit]": "5",
+        include: "genres"
+    }).toString();
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Kitsu respondeu com erro (${response.status}).`);
+    const result = await response.json();
+    if (!Array.isArray(result.data)) throw new Error("Kitsu respondeu em um formato inválido.");
+    return result.data
+        .map(anime => normalizeKitsuAnime(anime, result.included || []))
+        .filter(Boolean);
+}
+
+async function searchAniListMetadata(query) {
+    const graphQuery = `query SearchAnime($search: String) {
+        Page(perPage: 5) {
+            media(search: $search, type: ANIME, isAdult: false) {
+                title { romaji english native }
+                synonyms
+                startDate { year }
+                averageScore
+                format
+                status
+                description(asHtml: false)
+                coverImage { extraLarge large }
+                genres
+            }
+        }
+    }`;
+    const response = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: graphQuery, variables: { search: query } })
+    });
+    if (!response.ok) throw new Error(`AniList respondeu com erro (${response.status}).`);
+    const result = await response.json();
+    if (result.errors?.length) throw new Error("AniList não conseguiu concluir a busca.");
+    const anime = result.data?.Page?.media;
+    if (!Array.isArray(anime)) throw new Error("AniList respondeu em um formato inválido.");
+    return anime.map(normalizeAniListAnime).filter(Boolean);
+}
+
 function setStatus(message, kind) {
     const status = document.querySelector("#backendStatus");
     status.textContent = message;
@@ -370,7 +530,7 @@ function setupCatalogControls() {
             </label>
             <div class="metadata-lookup">
                 <button class="secondary-button metadata-search-button" id="metadataSearchButton" type="button">Buscar novamente</button>
-                <p class="field-hint" id="metadataSearchStatus" aria-live="polite">Ao digitar o título, buscaremos os dados automaticamente. Correspondências exatas preenchem nota, pôster e informações; revise antes de salvar.</p>
+                <p class="field-hint" id="metadataSearchStatus" aria-live="polite">Ao digitar o título, buscaremos dados automaticamente em Jikan, Kitsu e AniList. Revise as informações antes de salvar.</p>
                 <div class="metadata-results" id="metadataResults" aria-live="polite" hidden></div>
             </div>
             <div class="form-row two-column">
@@ -467,49 +627,47 @@ function setupCatalogControls() {
 
         const generation = ++metadataSearchGeneration;
         metadataSearchButton.disabled = true;
-        metadataSearchStatus.textContent = "Buscando correspondências…";
+        metadataSearchStatus.textContent = "Buscando em Jikan, Kitsu e AniList…";
         metadataResults.hidden = true;
         metadataCandidates = [];
         try {
-            const params = new URLSearchParams({ q: query, limit: "5", sfw: "true" });
-            let result;
-            try {
-                const response = await fetch(`https://api.jikan.moe/v4/anime?${params}`);
-                if (!response.ok) {
-                    if (response.status === 429) throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
-                    throw new Error(`O catálogo de dados respondeu com erro (${response.status}).`);
+            const sources = [
+                { name: "Jikan", search: searchJikanMetadata },
+                { name: "Kitsu", search: searchKitsuMetadata },
+                { name: "AniList", search: searchAniListMetadata }
+            ];
+            const candidates = [];
+            const failedSources = [];
+            for (const source of sources) {
+                try {
+                    candidates.push(...await source.search(query));
+                } catch (error) {
+                    failedSources.push(source.name);
+                    console.error(`Falha ao buscar metadados em ${source.name}.`, error);
                 }
-                result = await response.json();
-            } catch (directError) {
-                if (!(directError instanceof TypeError) || !supabaseClient) throw directError;
-                const { data, error } = await supabaseClient.functions.invoke("jikan-search", {
-                    body: { query }
-                });
-                if (error) {
-                    const status = error.context?.status;
-                    if (status === 404) {
-                        throw new Error("A contingência do Jikan ainda não está publicada no Supabase. Publique a função jikan-search para ativá-la.");
-                    }
-                    if (status === 429) {
-                        throw new Error("Limite de buscas atingido. Aguarde um minuto e tente novamente.");
-                    }
-                    throw new Error(`A busca pelo Supabase falhou${status ? ` (${status})` : ""}.`);
-                }
-                result = data;
+                if (generation !== metadataSearchGeneration) return;
+                if (exactAnimeMetadataMatches(candidates, query).length === 1) break;
             }
-            if (generation !== metadataSearchGeneration) return;
-            if (!result || !Array.isArray(result.data)) {
-                throw new Error("O catálogo de dados respondeu em um formato inválido.");
-            }
-            metadataCandidates = Array.isArray(result.data) ? result.data : [];
+
+            const uniqueCandidates = new Map();
+            candidates.forEach(candidate => {
+                const key = normalizeAnimeMetadataTitle(
+                    candidate.title_english || candidate.title || candidate.title_japanese
+                );
+                if (key && !uniqueCandidates.has(key)) uniqueCandidates.set(key, candidate);
+            });
+            metadataCandidates = [...uniqueCandidates.values()];
             if (!metadataCandidates.length) {
-                metadataSearchStatus.textContent = "Nenhum resultado encontrado. Você pode preencher os dados manualmente.";
+                metadataSearchStatus.textContent = failedSources.length
+                    ? `Não foi possível obter resultados. Fontes indisponíveis: ${failedSources.join(", ")}. Você pode preencher os dados manualmente.`
+                    : "Nenhum resultado encontrado em Jikan, Kitsu ou AniList. Você pode preencher os dados manualmente.";
                 return;
             }
             const exactMatches = exactAnimeMetadataMatches(metadataCandidates, query);
+            const availableSources = [...new Set(metadataCandidates.map(candidate => candidate.metadata_source))].join(", ");
             if (exactMatches.length === 1) {
                 applyAnimeMetadata(exactMatches[0]);
-                metadataSearchStatus.textContent = "Correspondência exata encontrada. Revise os dados preenchidos antes de salvar.";
+                metadataSearchStatus.textContent = `Correspondência exata encontrada em ${exactMatches[0].metadata_source}. Revise os dados antes de salvar.`;
                 return;
             }
             metadataResults.innerHTML = metadataCandidates.map((candidate, index) => {
@@ -517,26 +675,20 @@ function setupCatalogControls() {
                 const type = candidate.type || "Anime";
                 return `<button class="metadata-result" type="button" data-metadata-index="${index}">
                     <strong>${escapeHtml(candidate.title_english || candidate.title || "Título sem nome")}</strong>
-                    <span>${escapeHtml([type, year].filter(Boolean).join(" · "))}</span>
+                    <span>${escapeHtml([type, year, candidate.metadata_source].filter(Boolean).join(" · "))}</span>
                 </button>`;
             }).join("");
             metadataResults.hidden = false;
             metadataSearchStatus.textContent = exactMatches.length > 1
-                ? "Encontramos mais de uma correspondência exata. Escolha a correta para preencher os campos."
-                : "Escolha a correspondência correta para preencher os campos.";
+                ? `Encontramos mais de uma correspondência exata (${availableSources}). Escolha a correta.`
+                : `Escolha a correspondência correta entre os resultados de ${availableSources}.`;
         } catch (error) {
             if (generation !== metadataSearchGeneration) return;
             const errorMessage = error instanceof Error ? error.message : "";
             const isNetworkError = error instanceof TypeError && /fetch|network|load failed/i.test(errorMessage);
-            const isKnownApiError = errorMessage.startsWith("Limite de buscas") ||
-                errorMessage.startsWith("O catálogo de dados respondeu") ||
-                errorMessage.startsWith("A contingência do Jikan") ||
-                errorMessage.startsWith("A busca pelo Supabase");
             metadataSearchStatus.textContent = isNetworkError
-                ? "Não foi possível conectar ao catálogo Jikan. Verifique sua conexão e tente novamente mais tarde; você pode preencher os dados manualmente."
-                : isKnownApiError
-                    ? errorMessage
-                    : "Não foi possível concluir a busca automática. Tente novamente ou preencha as informações manualmente.";
+                ? "Não foi possível conectar às fontes de anime. Verifique sua conexão ou tente novamente."
+                : errorMessage || "Não foi possível concluir a busca automática. Tente novamente ou preencha as informações manualmente.";
             console.error("Falha ao consultar os metadados do anime.", error);
         } finally {
             if (generation === metadataSearchGeneration) metadataSearchButton.disabled = false;
@@ -604,7 +756,7 @@ function setupCatalogControls() {
                 ? "ongoing"
                 : "completed";
         const rating = String(candidate.rating || "").split(" - ")[0];
-        form.elements.age_rating.value = rating.slice(0, 20);
+        if (rating) form.elements.age_rating.value = rating.slice(0, 20);
 
         const genreNames = [...new Set([
             ...(candidate.genres || []),
@@ -612,15 +764,17 @@ function setupCatalogControls() {
             ...(candidate.themes || []),
             ...(candidate.demographics || [])
         ].map(genre => String(genre.name || "").trim()).filter(Boolean))];
-        const knownGenres = [...form.elements.genres.options].map(option => option.value);
-        [...form.elements.genres.options].forEach(option => {
-            option.selected = genreNames.includes(option.value);
-        });
-        form.elements.custom_genres.value = genreNames.filter(genre => !knownGenres.includes(genre)).join(", ");
+        if (genreNames.length) {
+            const knownGenres = [...form.elements.genres.options].map(option => option.value);
+            [...form.elements.genres.options].forEach(option => {
+                option.selected = genreNames.includes(option.value);
+            });
+            form.elements.custom_genres.value = genreNames.filter(genre => !knownGenres.includes(genre)).join(", ");
+        }
         metadataCandidates = [];
         metadataResults.replaceChildren();
         metadataResults.hidden = true;
-        metadataSearchStatus.textContent = "Dados do Jikan preenchidos. Revise as informações e as imagens antes de salvar.";
+        metadataSearchStatus.textContent = `Dados de ${candidate.metadata_source || "Jikan"} preenchidos. Revise as informações e as imagens antes de salvar.`;
     }
 
     metadataSearchButton.addEventListener("click", () => searchAnimeMetadata());
@@ -652,7 +806,7 @@ function setupCatalogControls() {
         delete form.elements.banner.dataset.autoFilled;
         dialog.querySelector("#animeFormTitle").textContent = "Adicionar anime";
         dialog.querySelector(".form-message").textContent = "";
-        metadataSearchStatus.textContent = "Ao digitar o título, buscaremos os dados automaticamente. Correspondências exatas preenchem nota, pôster e informações; revise antes de salvar.";
+        metadataSearchStatus.textContent = "Ao digitar o título, buscaremos dados automaticamente em Jikan, Kitsu e AniList. Revise as informações antes de salvar.";
         metadataResults.replaceChildren();
         metadataResults.hidden = true;
         dialog.showModal();
@@ -685,7 +839,7 @@ function setupCatalogControls() {
         form.elements.custom_genres.value = genres.filter(genre => !knownGenres.includes(genre)).join(", ");
         dialog.querySelector("#animeFormTitle").textContent = "Editar anime";
         dialog.querySelector(".form-message").textContent = "";
-        metadataSearchStatus.textContent = "Busque no catálogo Jikan para preencher poster e informações; revise os dados antes de salvar.";
+        metadataSearchStatus.textContent = "Busque em Jikan, Kitsu e AniList para preencher poster e informações; revise os dados antes de salvar.";
         metadataResults.replaceChildren();
         metadataResults.hidden = true;
         dialog.showModal();
