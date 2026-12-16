@@ -48,6 +48,47 @@ with checks as (
     union all
 
     select
+        'Multiple episode playback sources' as check_name,
+        exists (
+            select 1
+            from information_schema.columns
+            where table_schema = 'public'
+              and table_name = 'anime_episodes'
+              and column_name = 'alternate_sources'
+              and is_nullable = 'NO'
+        )
+        and exists (
+            select 1
+            from pg_constraint as con
+            join pg_class as relation on relation.oid = con.conrelid
+            join pg_namespace as nsp on nsp.oid = relation.relnamespace
+            where nsp.nspname = 'public'
+              and relation.relname = 'anime_episodes'
+              and con.conname = 'anime_episodes_alternate_sources_check'
+              and pg_get_constraintdef(con.oid) ilike '%valid_episode_alternate_sources%'
+        )
+        and to_regprocedure('public.valid_episode_alternate_sources(jsonb)') is not null as passed,
+        'Episodes need a validated alternate source list so viewers can select a player.' as details
+
+    union all
+
+    select
+        'Vimeo provider constraint' as check_name,
+        exists (
+            select 1
+            from pg_constraint as con
+            join pg_class as relation on relation.oid = con.conrelid
+            join pg_namespace as nsp on nsp.oid = relation.relnamespace
+            where nsp.nspname = 'public'
+              and relation.relname = 'anime_episodes'
+              and con.conname = 'anime_episodes_vimeo_url_check'
+              and pg_get_constraintdef(con.oid) ilike '%vimeo.com%'
+        ) as passed,
+        'Vimeo sources must reference a Vimeo video URL over HTTPS.' as details
+
+    union all
+
+    select
         'Season embed URL constraint' as check_name,
         exists (
             select 1
