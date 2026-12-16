@@ -766,6 +766,27 @@ const seasonEmbedDialog = createDialog("form-modal", `
     </form>
 `);
 
+const seasonEpisodeGenerationDialog = createDialog("form-modal", `
+    <button class="modal-close" type="button" aria-label="Fechar geração de episódios">×</button>
+    <form class="anime-form" id="seasonEpisodeGenerationForm">
+        <span class="section-kicker">Somente administrador</span>
+        <h2>Gerar episódios individuais</h2>
+        <p class="field-hint" id="seasonEpisodeGenerationSource"></p>
+        <label>Quantidade de episódios
+            <input name="episode_count" type="number" min="1" max="500" required>
+        </label>
+        <label>Publicação dos episódios
+            <select name="publication_status">
+                <option value="draft">Rascunho (só administradores)</option>
+                <option value="published">Publicado</option>
+            </select>
+        </label>
+        <p class="field-hint">Serão criados links individuais no padrão /serie/ID/TEMPORADA/EPISÓDIO. Episódios já cadastrados serão mantidos sem alteração.</p>
+        <p class="form-message" aria-live="polite"></p>
+        <button class="primary-button" type="submit">Gerar episódios</button>
+    </form>
+`);
+
 const playerDialog = createDialog("player-modal", `
     <button class="modal-close" type="button" aria-label="Fechar player">×</button>
     <div class="player-content">
@@ -1784,8 +1805,8 @@ function openAnimeModal(anime) {
                         <div class="season-group-heading">
                             <h4>Temporada ${season}</h4>
                             ${isAdmin && !seasonEmbed ? `<button class="small-action" type="button" data-add-season-embed="${season}">+ Iframe da temporada</button>` : ""}
-                            ${seasonEmbed && (isAdmin || seasonEmbed.publication_status === "published") ? `<button class="season-embed-play" type="button" data-play-season-embed="${escapeHtml(seasonEmbed.id)}">▶ Assistir temporada inteira</button>` : ""}
-                            ${isAdmin && seasonEmbed ? `${seasonEmbed.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-season-embed="${escapeHtml(seasonEmbed.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-season-embed="${escapeHtml(seasonEmbed.id)}">Editar iframe</button><button class="episode-delete" type="button" data-delete-season-embed="${escapeHtml(seasonEmbed.id)}" aria-label="Remover iframe da temporada ${season}">×</button>` : ""}
+                            ${seasonEmbed && !seasonEpisodes.length && (isAdmin || seasonEmbed.publication_status === "published") ? `<button class="season-embed-play" type="button" data-play-season-embed="${escapeHtml(seasonEmbed.id)}">▶ Assistir temporada inteira</button>` : ""}
+                            ${isAdmin && seasonEmbed ? `<button class="small-action" type="button" data-generate-season-episodes="${escapeHtml(seasonEmbed.id)}">Gerar episódios individuais</button>${seasonEmbed.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-season-embed="${escapeHtml(seasonEmbed.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-season-embed="${escapeHtml(seasonEmbed.id)}">Editar iframe</button><button class="episode-delete" type="button" data-delete-season-embed="${escapeHtml(seasonEmbed.id)}" aria-label="Remover iframe da temporada ${season}">×</button>` : ""}
                         </div>
                         ${seasonEmbed && isAdmin && seasonEmbed.publication_status === "draft" ? '<p class="publication-label">Iframe da temporada em rascunho</p>' : ""}
                         ${seasonEpisodes.length ? `<ol class="episode-list">${seasonEpisodes.map(({ episode, index }) => `
@@ -1866,6 +1887,19 @@ function openSeasonEmbedForm(anime, seasonNumber = null, seasonEmbed = null) {
     seasonEmbedDialog.showModal();
 }
 
+function openSeasonEpisodeGenerationDialog(anime, seasonEmbed) {
+    if (!isAdmin || !anime || !seasonEmbed) return;
+    const form = seasonEpisodeGenerationDialog.querySelector("#seasonEpisodeGenerationForm");
+    form.reset();
+    form.dataset.animeId = anime.id;
+    form.dataset.seasonEmbedId = seasonEmbed.id;
+    form.elements.publication_status.value = seasonEmbed.publication_status || "draft";
+    seasonEpisodeGenerationDialog.querySelector("#seasonEpisodeGenerationSource").textContent =
+        `Temporada ${seasonEmbed.season_number} · ${seasonEmbed.iframe_url}`;
+    seasonEpisodeGenerationDialog.querySelector(".form-message").textContent = "";
+    seasonEpisodeGenerationDialog.showModal();
+}
+
 function iframeInputUrl(value) {
     const input = String(value || "").trim();
     if (/^<iframe(?:\s|>)/i.test(input)) {
@@ -1889,6 +1923,26 @@ function embedMoviesUrl(value) {
     )
         ? secureUrl
         : null;
+}
+
+function embedMoviesSeriesDetails(value) {
+    const secureUrl = embedMoviesUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+    const match = url.pathname.match(/^\/serie\/([1-9]\d*)\/([1-9]\d*)\/?$/i);
+    if (!match) return null;
+    return {
+        origin: url.origin,
+        seriesId: match[1],
+        seasonNumber: Number(match[2])
+    };
+}
+
+function embedMoviesEpisodeUrl(series, episodeNumber) {
+    if (!series || !Number.isInteger(episodeNumber) || episodeNumber < 1) return null;
+    return embedMoviesUrl(
+        `${series.origin}/serie/${series.seriesId}/${series.seasonNumber}/${episodeNumber}`
+    );
 }
 
 function googleDrivePreviewUrl(value) {
@@ -2338,6 +2392,76 @@ seasonEmbedDialog.querySelector("#seasonEmbedForm").addEventListener("submit", a
     await loadCatalog();
     const anime = animes.find(item => String(item.id) === animeId);
     if (anime) openAnimeModal(anime);
+});
+
+seasonEpisodeGenerationDialog.querySelector("#seasonEpisodeGenerationForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity() || !isAdmin || !supabaseClient) return;
+    const data = new FormData(form);
+    const episodeCount = Number(data.get("episode_count"));
+    const message = seasonEpisodeGenerationDialog.querySelector(".form-message");
+    if (!Number.isInteger(episodeCount) || episodeCount < 1 || episodeCount > 500) {
+        message.textContent = "Informe uma quantidade inteira entre 1 e 500.";
+        return;
+    }
+
+    const anime = animes.find(item => String(item.id) === form.dataset.animeId);
+    const seasonEmbed = (anime?.anime_season_embeds || [])
+        .find(embed => String(embed.id) === form.dataset.seasonEmbedId);
+    const series = embedMoviesSeriesDetails(seasonEmbed?.iframe_url);
+    if (!anime || !seasonEmbed || !series) {
+        message.textContent = "O iframe salvo precisa usar o padrão de temporada /serie/ID/TEMPORADA/. Edite o iframe e tente novamente.";
+        return;
+    }
+    if (series.seasonNumber !== Number(seasonEmbed.season_number)) {
+        message.textContent = `A temporada do link (${series.seasonNumber}) não corresponde à temporada cadastrada (${seasonEmbed.season_number}). Edite o iframe ou corrija a temporada.`;
+        return;
+    }
+
+    const existingNumbers = new Set(episodeList(anime)
+        .filter(episode => Number(episode.season_number || 1) === series.seasonNumber)
+        .map(episode => Number(episode.episode_number)));
+    const publicationStatus = String(data.get("publication_status"));
+    const episodesToInsert = [];
+    for (let episodeNumber = 1; episodeNumber <= episodeCount; episodeNumber += 1) {
+        if (existingNumbers.has(episodeNumber)) continue;
+        const videoUrl = embedMoviesEpisodeUrl(series, episodeNumber);
+        if (!videoUrl) {
+            message.textContent = `Não foi possível validar o link do episódio ${episodeNumber}.`;
+            return;
+        }
+        episodesToInsert.push({
+            anime_id: anime.id,
+            season_number: series.seasonNumber,
+            episode_number: episodeNumber,
+            title: `Episódio ${episodeNumber}`,
+            video_url: videoUrl,
+            provider: "embedmovies",
+            publication_status: publicationStatus
+        });
+    }
+
+    if (!episodesToInsert.length) {
+        message.textContent = `Os episódios de 1 a ${episodeCount} já estão cadastrados. Nenhum registro foi alterado.`;
+        return;
+    }
+    const { error } = await supabaseClient.from("anime_episodes").insert(episodesToInsert);
+    if (error) {
+        const errorDetails = [error.code, error.message].filter(Boolean).join(" — ");
+        message.textContent = `Não foi possível gerar os episódios. ${errorDetails || "Confira as permissões e a configuração do Supabase."}`;
+        console.error("Falha ao gerar episódios a partir do iframe da temporada.", error);
+        return;
+    }
+
+    const createdCount = episodesToInsert.length;
+    const skippedCount = episodeCount - createdCount;
+    await loadCatalog();
+    const updatedAnime = animes.find(item => String(item.id) === String(anime.id));
+    if (updatedAnime) openAnimeModal(updatedAnime);
+    message.textContent = skippedCount
+        ? `${createdCount} episódios criados; ${skippedCount} já existentes foram mantidos.`
+        : `${createdCount} episódios criados individualmente.`;
 });
 
 async function editEpisode(episodeId) {
@@ -2834,6 +2958,13 @@ elements.modal.addEventListener("click", async event => {
     const addSeasonEmbedButton = event.target.closest("[data-add-season-embed]");
     if (addSeasonEmbedButton) {
         openSeasonEmbedForm(activeAnime, addSeasonEmbedButton.dataset.addSeasonEmbed || null);
+        return;
+    }
+    const generateSeasonEpisodesButton = event.target.closest("[data-generate-season-episodes]");
+    if (generateSeasonEpisodesButton) {
+        const seasonEmbed = (activeAnime?.anime_season_embeds || [])
+            .find(embed => String(embed.id) === generateSeasonEpisodesButton.dataset.generateSeasonEpisodes);
+        if (seasonEmbed) openSeasonEpisodeGenerationDialog(activeAnime, seasonEmbed);
         return;
     }
     const editSeasonEmbedButton = event.target.closest("[data-edit-season-embed]");
