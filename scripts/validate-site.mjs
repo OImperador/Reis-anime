@@ -88,7 +88,10 @@ const requiredDatabaseFeatures = [
     "create trigger anime_episodes_change_log",
     "create trigger anime_season_embeds_change_log",
     "create or replace function public.record_episode_progress",
-    "check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies'))",
+    "check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies', 'vimeo'))",
+    "create or replace function public.valid_episode_alternate_sources",
+    "anime_episodes_alternate_sources_check",
+    "anime_episodes_vimeo_url_check",
     "iframe_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
     "video_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
     "anime_episodes_embedmovies_url_check",
@@ -119,6 +122,12 @@ const requiredFrontendFeatures = [
     "normalizeAniListAnime",
     "searchKitsuMetadata",
     "searchAniListMetadata",
+    'id="episodeSourcesList"',
+    'id="playerSourceSelect"',
+    "alternate_sources",
+    "playbackSourcesForEpisode",
+    "vimeoEmbedUrl",
+    "Telegram não está mais disponível para novos episódios.",
     "telegramPostPath",
     "telegram-widget.js?1",
     'from("anime_season_embeds")',
@@ -139,6 +148,11 @@ for (const requirement of requiredFrontendFeatures) {
     if (!scriptSource.includes(requirement) && !indexHtml.includes(requirement)) {
         issues.push(`The site is missing a required user feature or accessibility control: ${requirement}.`);
     }
+}
+const editableSourceProviders = scriptSource.match(/const editableEpisodeProviders = \[([\s\S]*?)\];/)?.[1] || "";
+const bulkProviderAliases = scriptSource.match(/const providerAliases = \{([\s\S]*?)\};/)?.[1] || "";
+if (/telegram/i.test(editableSourceProviders) || /telegram/i.test(bulkProviderAliases)) {
+    issues.push("Telegram must not be offered as a new episode source.");
 }
 if (!styleSource.includes(":focus-visible") || !styleSource.includes("prefers-reduced-motion") ||
     !styleSource.includes("[hidden] { display: none !important; }")) {
