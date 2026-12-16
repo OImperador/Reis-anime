@@ -953,6 +953,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .season-group { margin-top: 14px; }
 .season-group-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .season-group h4 { margin: 0 8px 0 0; color: var(--accent); font-family: "Oswald", sans-serif; font-size: 17px; }
+.season-remove-button { min-height: 34px; padding: 7px 10px; font-size: 12px; }
 .season-embed-play {
     border: 1px solid var(--line);
     border-radius: 6px;
