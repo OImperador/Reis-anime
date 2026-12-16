@@ -37,7 +37,7 @@ create table if not exists public.anime_season_embeds (
     id uuid primary key default gen_random_uuid(),
     anime_id uuid not null references public.animes(id) on delete cascade,
     season_number integer not null check (season_number > 0),
-    iframe_url text not null check (iframe_url ~* '^https://([a-z0-9-]+\.)*embedmovies\.org(/|[?#]|$)'),
+    iframe_url text not null check (iframe_url ~* '^https://([a-z0-9-]+\.)*(embedmovies\.org|myembed\.biz)(/|[?#]|$)'),
     publication_status text not null default 'draft',
     created_at timestamptz not null default now(),
     unique (anime_id, season_number),
@@ -124,7 +124,7 @@ alter table public.anime_episodes drop constraint if exists anime_episodes_embed
 alter table public.anime_episodes add constraint anime_episodes_embedmovies_url_check
     check (
         provider <> 'embedmovies'
-        or video_url ~* '^https://([a-z0-9-]+\.)*embedmovies\.org(/|[?#]|$)'
+        or video_url ~* '^https://([a-z0-9-]+\.)*(embedmovies\.org|myembed\.biz)(/|[?#]|$)'
     );
 alter table public.animes drop constraint if exists animes_publication_status_check;
 alter table public.animes add constraint animes_publication_status_check
