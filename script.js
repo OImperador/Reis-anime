@@ -758,9 +758,9 @@ const seasonEmbedDialog = createDialog("form-modal", `
             </select>
         </label>
         <label>URL ou código iframe do EmbedMovies
-            <textarea name="iframe_url" rows="4" required placeholder="https://embedmovies.org/... ou código <iframe>"></textarea>
+            <textarea name="iframe_url" rows="4" required placeholder="https://myembed.biz/... ou código <iframe>"></textarea>
         </label>
-        <p class="field-hint">Será extraído somente o atributo src, validado por HTTPS e pelo domínio embedmovies.org (ou subdomínio). HTML arbitrário não será inserido no site.</p>
+        <p class="field-hint">Será extraído somente o atributo src, validado por HTTPS e pelos domínios embedmovies.org ou myembed.biz (ou subdomínios). HTML arbitrário não será inserido no site.</p>
         <p class="form-message" aria-live="polite"></p>
         <button class="primary-button" type="submit">Salvar iframe</button>
     </form>
@@ -1883,7 +1883,10 @@ function embedMoviesUrl(value) {
     if (!secureUrl) return null;
     const url = new URL(secureUrl);
     const hostname = url.hostname.toLowerCase();
-    return !url.port && (hostname === "embedmovies.org" || hostname.endsWith(".embedmovies.org"))
+    const allowedDomains = ["embedmovies.org", "myembed.biz"];
+    return !url.port && allowedDomains.some(domain =>
+        hostname === domain || hostname.endsWith(`.${domain}`)
+    )
         ? secureUrl
         : null;
 }
@@ -1984,7 +1987,7 @@ function updateEpisodeLinkStatus(allowDetection) {
                 : provider === "telegram"
                     ? "Use o link de uma publicação de vídeo em canal público do Telegram."
                     : provider === "embedmovies"
-                        ? "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio."
+                        ? "Use HTTPS com src em embedmovies.org ou myembed.biz (ou subdomínio)."
                         : "Link inválido: use HTTPS, sem usuário ou senha; vídeo direto deve ser MP4 ou WebM.";
         status.dataset.kind = "error";
         return;
@@ -2259,7 +2262,7 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
     const videoUrl = normalizedEpisodeVideoUrl(rawVideoUrl, provider);
     if (!videoUrl) {
         message.textContent = provider === "embedmovies"
-            ? "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio."
+            ? "Use HTTPS com src em embedmovies.org ou myembed.biz (ou subdomínio)."
             : provider === "google_drive"
                 ? "Use um link compartilhável válido do Google Drive (drive.google.com)."
                 : provider === "embed"
@@ -2307,7 +2310,7 @@ seasonEmbedDialog.querySelector("#seasonEmbedForm").addEventListener("submit", a
         return;
     }
     if (!iframeUrl) {
-        message.textContent = "Use uma URL HTTPS ou código iframe com src em embedmovies.org ou em um subdomínio.";
+        message.textContent = "Use HTTPS com src em embedmovies.org ou myembed.biz (ou subdomínio).";
         return;
     }
     const seasonEmbed = {
