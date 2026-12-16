@@ -2,13 +2,13 @@
 with checks as (
     select
         'Catalog tables and row-level security' as check_name,
-        count(*) = 7 as passed,
-        'Expected seven public tables with RLS enabled.' as details
+        count(*) = 8 as passed,
+        'Expected eight public tables with RLS enabled.' as details
     from pg_class as relation
     join pg_namespace as nsp on nsp.oid = relation.relnamespace
     where nsp.nspname = 'public'
       and relation.relname in (
-          'site_admins', 'animes', 'anime_episodes', 'profiles', 'watch_history',
+          'site_admins', 'animes', 'anime_episodes', 'anime_season_embeds', 'profiles', 'watch_history',
           'user_favorites', 'anime_change_log'
       )
       and relation.relrowsecurity
@@ -17,13 +17,29 @@ with checks as (
 
     select
         'Publishing and playback progress fields' as check_name,
-        count(*) = 5 as passed,
-        'Animes and episodes should have publication status; watch_history should store position, duration, and completion.' as details
+        count(*) = 6 as passed,
+        'Catalog content should have publication status; watch_history should store position, duration, and completion.' as details
     from information_schema.columns
     where table_schema = 'public'
       and (
-          (table_name in ('animes', 'anime_episodes') and column_name = 'publication_status')
+          (table_name in ('animes', 'anime_episodes', 'anime_season_embeds') and column_name = 'publication_status')
           or (table_name = 'watch_history' and column_name in ('position_seconds', 'duration_seconds', 'completed'))
+      )
+
+    union all
+
+    select
+        'EmbedMovies provider constraints' as check_name,
+        count(*) = 2 and bool_and(pg_get_constraintdef(con.oid) ilike '%embedmovies%') as passed,
+        'Episode EmbedMovies links must use the approved provider and HTTPS domain.' as details
+    from pg_constraint as con
+    join pg_class as relation on relation.oid = con.conrelid
+    join pg_namespace as nsp on nsp.oid = relation.relnamespace
+    where nsp.nspname = 'public'
+      and relation.relname = 'anime_episodes'
+      and con.conname in (
+          'anime_episodes_provider_check',
+          'anime_episodes_embedmovies_url_check'
       )
 
     union all
@@ -47,11 +63,11 @@ with checks as (
 
     select
         'Catalog access policies' as check_name,
-        count(*) = 10 as passed,
-        'Expected published-read, admin-read, and admin-write policies for both catalog tables.' as details
+        count(*) = 15 as passed,
+        'Expected published-read, admin-read, and admin-write policies for the catalog, episodes, and season embeds.' as details
     from pg_policies
     where schemaname = 'public'
-      and tablename in ('animes', 'anime_episodes')
+      and tablename in ('animes', 'anime_episodes', 'anime_season_embeds')
       and policyname in (
           'Public can read published animes',
           'Admins can read all animes',
@@ -62,7 +78,12 @@ with checks as (
           'Admins can read all episodes',
           'Admins can insert episodes',
           'Admins can update episodes',
-          'Admins can delete episodes'
+          'Admins can delete episodes',
+          'Public can read published season embeds',
+          'Admins can read all season embeds',
+          'Admins can insert season embeds',
+          'Admins can update season embeds',
+          'Admins can delete season embeds'
       )
 
     union all
@@ -98,12 +119,12 @@ with checks as (
     union all
 
     select
-        'Anime and episode audit triggers' as check_name,
-        count(*) = 2 as passed,
-        'Both catalog tables should write changes to the admin audit log.' as details
+        'Anime, episode, and season embed audit triggers' as check_name,
+        count(*) = 3 as passed,
+        'All catalog content tables should write changes to the admin audit log.' as details
     from pg_trigger
     where not tgisinternal
-      and tgname in ('animes_change_log', 'anime_episodes_change_log')
+      and tgname in ('animes_change_log', 'anime_episodes_change_log', 'anime_season_embeds_change_log')
 
     union all
 
