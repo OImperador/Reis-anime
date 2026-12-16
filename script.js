@@ -1896,6 +1896,7 @@ function openAnimeModal(anime) {
                             ${seasonEmbed && !seasonEpisodes.length && (isAdmin || seasonEmbed.publication_status === "published") ? `<button class="season-embed-play" type="button" data-play-season-embed="${escapeHtml(seasonEmbed.id)}">▶ Assistir temporada inteira</button>` : ""}
                             ${isAdmin && generatedDraftCount ? `<button class="episode-publish" type="button" data-publish-season-episodes="${escapeHtml(seasonEmbed.id)}">Publicar ${generatedDraftCount} ${generatedDraftCount === 1 ? "episódio" : "episódios"}</button>` : ""}
                             ${isAdmin && seasonEmbed ? `<button class="small-action" type="button" data-generate-season-episodes="${escapeHtml(seasonEmbed.id)}">Gerar episódios individuais</button>${seasonEmbed.publication_status === "draft" ? `<button class="episode-publish" type="button" data-publish-season-embed="${escapeHtml(seasonEmbed.id)}">Publicar</button>` : ""}<button class="episode-edit" type="button" data-edit-season-embed="${escapeHtml(seasonEmbed.id)}">Editar iframe</button><button class="episode-delete" type="button" data-delete-season-embed="${escapeHtml(seasonEmbed.id)}" aria-label="Remover iframe da temporada ${season}">×</button>` : ""}
+                            ${isAdmin ? `<button class="danger-button season-remove-button" type="button" data-delete-season="${season}" aria-label="Remover temporada ${season} e todos os episódios">Remover temporada</button>` : ""}
                         </div>
                         ${seasonEmbed && isAdmin && seasonEmbed.publication_status === "draft" ? '<p class="publication-label">Iframe da temporada em rascunho</p>' : ""}
                         ${seasonEpisodes.length ? `<ol class="episode-list">${seasonEpisodes.map(({ episode, index }) => `
@@ -2675,6 +2676,54 @@ async function removeSeasonEmbed(seasonEmbedId) {
     if (anime) openAnimeModal(anime);
 }
 
+async function removeSeason(seasonNumber) {
+    if (!isAdmin || !supabaseClient || !activeAnime) return;
+    const animeId = activeAnime.id;
+    const episodeCount = episodeList(activeAnime)
+        .filter(episode => Number(episode.season_number || 1) === Number(seasonNumber)).length;
+    const hasSeasonEmbed = (activeAnime.anime_season_embeds || [])
+        .some(embed => Number(embed.season_number) === Number(seasonNumber));
+    const itemsToRemove = [];
+    if (episodeCount) itemsToRemove.push(`${episodeCount} ${episodeCount === 1 ? "episódio" : "episódios"}`);
+    if (hasSeasonEmbed) itemsToRemove.push("o iframe da temporada");
+    const confirmed = await confirmAction({
+        title: `Remover temporada ${seasonNumber}?`,
+        message: `Esta ação removerá permanentemente ${itemsToRemove.join(" e ") || "todo o conteúdo"} desta temporada, mas não afetará o anime nem as outras temporadas.`,
+        confirmLabel: "Remover temporada"
+    });
+    if (!confirmed) return;
+
+    const { error: episodesError } = await supabaseClient
+        .from("anime_episodes")
+        .delete()
+        .eq("anime_id", animeId)
+        .eq("season_number", seasonNumber);
+    if (episodesError) {
+        setStatus("Não foi possível remover os episódios da temporada.", "error");
+        console.error("Falha ao remover episódios da temporada.", episodesError);
+        return;
+    }
+
+    const { error: embedError } = await supabaseClient
+        .from("anime_season_embeds")
+        .delete()
+        .eq("anime_id", animeId)
+        .eq("season_number", seasonNumber);
+    if (embedError) {
+        await loadCatalog();
+        const updatedAnime = animes.find(item => String(item.id) === String(animeId));
+        if (updatedAnime) openAnimeModal(updatedAnime);
+        setStatus("Os episódios foram removidos, mas não foi possível remover o iframe da temporada. Tente novamente.", "error");
+        console.error("Falha ao remover o iframe da temporada depois da exclusão dos episódios.", embedError);
+        return;
+    }
+
+    await loadCatalog();
+    const updatedAnime = animes.find(item => String(item.id) === String(animeId));
+    if (updatedAnime) openAnimeModal(updatedAnime);
+    setStatus(`A temporada ${seasonNumber} e seus episódios foram removidos.`, "success");
+}
+
 function savedProgressKey(episode) {
     return `${PROGRESS_KEY}:${currentUser?.id || "guest"}:${episode.id}`;
 }
@@ -3107,6 +3156,11 @@ elements.modal.addEventListener("click", async event => {
     const deleteSeasonEmbedButton = event.target.closest("[data-delete-season-embed]");
     if (deleteSeasonEmbedButton) {
         await removeSeasonEmbed(deleteSeasonEmbedButton.dataset.deleteSeasonEmbed);
+        return;
+    }
+    const deleteSeasonButton = event.target.closest("[data-delete-season]");
+    if (deleteSeasonButton) {
+        await removeSeason(Number(deleteSeasonButton.dataset.deleteSeason));
         return;
     }
     if (event.target.closest("[data-edit-anime]")) {
