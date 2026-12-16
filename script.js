@@ -818,7 +818,6 @@ const playerDialog = createDialog("player-modal", `
                     <option value="2">2x</option>
                 </select>
             </label>
-            <a class="secondary-button player-open-link" id="playerOpenLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Abrir video em outra aba</a>
         </div>
         <div class="player-navigation">
             <button class="secondary-button" id="previousEpisode" type="button">← Episodio anterior</button>
@@ -2672,7 +2671,6 @@ function openSeasonEmbedPlayer(anime, seasonEmbed) {
     const playerFrame = document.querySelector("#playerFrame");
     const playerLoading = document.querySelector("#playerLoading");
     const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
-    const openLink = document.querySelector("#playerOpenLink");
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -2693,8 +2691,6 @@ function openSeasonEmbedPlayer(anime, seasonEmbed) {
     telegramWidgetContainer.replaceChildren();
     telegramWidgetContainer.hidden = true;
     embed.src = iframeUrl;
-    openLink.href = iframeUrl;
-    openLink.hidden = false;
     playerDialog.showModal();
 }
 
@@ -2724,9 +2720,6 @@ function playEpisode(index, autoplay) {
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
     document.querySelector("#playerMessage").textContent = "";
-    const openLink = document.querySelector("#playerOpenLink");
-    openLink.hidden = true;
-    openLink.removeAttribute("href");
     video.pause();
     video.onloadedmetadata = null;
     video.onerror = null;
@@ -2775,8 +2768,6 @@ function playEpisode(index, autoplay) {
             telegramWidgetContainer.append(telegramWidget);
             document.querySelector("#playerMessage").textContent =
                 "A publicação precisa continuar pública para que todos possam assistir.";
-            openLink.href = episode.video_url;
-            openLink.hidden = false;
         } else if (!embedUrl) {
             document.querySelector("#playerMessage").textContent = "O link incorporado deste episodio nao e valido.";
         } else {
@@ -2791,12 +2782,6 @@ function playEpisode(index, autoplay) {
             embed.hidden = false;
             embed.src = embedUrl;
             document.querySelector("#playerMessage").textContent = "A reprodução incorporada depende das permissões e da disponibilidade do link.";
-            openLink.href = episode.provider === "google_drive"
-                ? googleDrivePreviewUrl(episode.video_url)
-                : episode.provider === "embedmovies"
-                    ? embedMoviesUrl(episode.video_url)
-                    : safeEmbedUrl(episode.video_url);
-            openLink.hidden = false;
         }
         video.removeAttribute("src");
         video.load();
@@ -2866,7 +2851,6 @@ playerDialog.addEventListener("close", () => {
     playerFrame.hidden = true;
     playerDialog.classList.remove("season-embed-player");
     embed.onload = null;
-    document.querySelector("#playerOpenLink").hidden = true;
     activePlayingEpisode = null;
     embed.hidden = true;
     if (reopenAnimeAfterPlayer && activeAnime) openAnimeModal(activeAnime);
