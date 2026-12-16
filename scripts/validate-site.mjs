@@ -80,6 +80,7 @@ const requiredDatabaseFeatures = [
     "iframe_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
     "video_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
     "anime_episodes_embedmovies_url_check",
+    "anime_season_embeds_iframe_url_check",
     'create policy "public can read published season embeds"'
 ];
 const setupSqlLower = setupSql.toLowerCase();
@@ -120,6 +121,7 @@ if (!styleSource.includes(":focus-visible") || !styleSource.includes("prefers-re
 if (!checkSql.includes("'Favorite and audit access policies'") ||
     !checkSql.includes("'Anime, episode, and season embed audit triggers'") ||
     !checkSql.includes("'EmbedMovies provider constraints'") ||
+    !checkSql.includes("'Season embed URL constraint'") ||
     !checkSql.includes("'Audit log schema and write restrictions'")) {
     issues.push("supabase-check.sql must verify favorites access and admin audit triggers.");
 }
