@@ -44,6 +44,10 @@ create table if not exists public.anime_season_embeds (
     check (publication_status in ('draft', 'published'))
 );
 
+alter table public.anime_season_embeds drop constraint if exists anime_season_embeds_iframe_url_check;
+alter table public.anime_season_embeds add constraint anime_season_embeds_iframe_url_check
+    check (iframe_url ~* '^https://([a-z0-9-]+\.)*(embedmovies\.org|myembed\.biz)(/|[?#]|$)');
+
 create table if not exists public.profiles (
     user_id uuid primary key references auth.users(id) on delete cascade,
     display_name text not null default '' check (char_length(display_name) <= 40),
