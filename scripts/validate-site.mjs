@@ -77,7 +77,8 @@ const requiredDatabaseFeatures = [
     "create trigger anime_season_embeds_change_log",
     "create or replace function public.record_episode_progress",
     "check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies'))",
-    "iframe_url ~* '^https://([a-z0-9-]+\\.)*embedmovies\\.org(/|[?#]|$)'",
+    "iframe_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
+    "video_url ~* '^https://([a-z0-9-]+\\.)*(embedmovies\\.org|myembed\\.biz)(/|[?#]|$)'",
     "anime_episodes_embedmovies_url_check",
     'create policy "public can read published season embeds"'
 ];
@@ -104,7 +105,8 @@ const requiredFrontendFeatures = [
     'from("anime_season_embeds")',
     "embedMoviesUrl",
     "data-play-season-embed",
-    "https://*.embedmovies.org"
+    "https://*.embedmovies.org",
+    "https://*.myembed.biz"
 ];
 for (const requirement of requiredFrontendFeatures) {
     if (!scriptSource.includes(requirement) && !indexHtml.includes(requirement)) {
