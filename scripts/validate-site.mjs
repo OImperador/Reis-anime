@@ -101,6 +101,8 @@ const requiredFrontendFeatures = [
     'data-publish-anime',
     "admin-audit-button",
     'class="skip-link"',
+    "scheduleAutomaticMetadataSearch",
+    "exactAnimeMetadataMatches",
     "telegramPostPath",
     "telegram-widget.js?1",
     'from("anime_season_embeds")',
