@@ -1033,10 +1033,19 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .player-heading h2 { margin: 5px 0; font-family: "Oswald", sans-serif; font-size: 27px; text-transform: uppercase; }
 .player-heading p { margin: 0; color: var(--muted); font-size: 14px; }
 .player-modal video { width: 100%; max-height: 68vh; aspect-ratio: 16 / 9; border-radius: 9px; background: #000; object-fit: contain; }
-.player-modal iframe { width: 100%; height: min(68vh, 620px); min-height: 280px; border: 0; border-radius: 9px; background: #000; }
+.player-modal iframe {
+    width: 100%;
+    height: min(68vh, 620px);
+    min-height: 280px;
+    border: 0;
+    border-radius: 9px;
+    background: #0b0b11;
+}
 .player-modal iframe[hidden], .player-modal video[hidden] { display: none; }
 .player-message { min-height: 18px; margin: 0; color: var(--accent); font-size: 13px; }
 .player-toolbar { display: flex; flex-wrap: wrap; gap: 14px; }
+.player-open-link { align-self: end; min-height: 38px; text-decoration: none; }
+.player-open-link[hidden] { display: none; }
 .player-select-label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
 .player-select-label select {
     min-width: 120px;
@@ -1107,6 +1116,25 @@ button, a { -webkit-tap-highlight-color: transparent; }
     .profile-form { gap: 14px; }
     .anime-form .form-row { grid-template-columns: 1fr; }
     .anime-form .form-row.two-column { grid-template-columns: 1fr; }
-    .player-modal { padding: 24px 14px 16px; }
-    .player-navigation button { padding: 0 10px; font-size: 12px; }
+    .player-modal {
+        width: calc(100% - 20px);
+        max-height: calc(100dvh - 20px);
+        overflow-y: auto;
+        padding: 58px 12px 14px;
+    }
+    .player-content { gap: 11px; }
+    .player-heading h2 { font-size: 24px; }
+    .player-heading p { font-size: 13px; line-height: 1.35; }
+    .player-modal iframe {
+        height: auto;
+        min-height: 0;
+        aspect-ratio: 16 / 9;
+    }
+    .player-modal video { max-height: none; }
+    .player-toolbar { gap: 8px; }
+    .player-select-label { flex: 1 1 150px; }
+    .player-select-label select { width: 100%; }
+    .player-open-link { width: 100%; justify-content: center; }
+    .player-navigation { gap: 8px; }
+    .player-navigation button { min-width: 0; flex: 1; padding: 0 8px; font-size: 11px; }
 }
