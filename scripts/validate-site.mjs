@@ -64,6 +64,9 @@ if (!projectUrl || !publicKey || /SEU-PROJETO|SUA_CHAVE/i.test(`${projectUrl} ${
 if (!indexHtml.includes("https://api.jikan.moe")) {
     issues.push("The Jikan metadata API must be allowed by connect-src in index.html.");
 }
+if (!indexHtml.includes("https://kitsu.io") || !indexHtml.includes("https://graphql.anilist.co")) {
+    issues.push("The Kitsu and AniList metadata APIs must be allowed by connect-src in index.html.");
+}
 if (!scriptSource.includes('functions.invoke("jikan-search"') ||
     !jikanFunction.includes("Deno.serve") ||
     !jikanFunction.includes("https://api.jikan.moe/v4/anime") ||
@@ -112,6 +115,10 @@ const requiredFrontendFeatures = [
     'class="skip-link"',
     "scheduleAutomaticMetadataSearch",
     "exactAnimeMetadataMatches",
+    "normalizeKitsuAnime",
+    "normalizeAniListAnime",
+    "searchKitsuMetadata",
+    "searchAniListMetadata",
     "telegramPostPath",
     "telegram-widget.js?1",
     'from("anime_season_embeds")',
