@@ -48,6 +48,23 @@ with checks as (
     union all
 
     select
+        'Season embed URL constraint' as check_name,
+        exists (
+            select 1
+            from pg_constraint as con
+            join pg_class as relation on relation.oid = con.conrelid
+            join pg_namespace as nsp on nsp.oid = relation.relnamespace
+            where nsp.nspname = 'public'
+              and relation.relname = 'anime_season_embeds'
+              and con.conname = 'anime_season_embeds_iframe_url_check'
+              and pg_get_constraintdef(con.oid) ilike '%embedmovies.org%'
+              and pg_get_constraintdef(con.oid) ilike '%myembed.biz%'
+        ) as passed,
+        'Season iframe URLs must allow both approved HTTPS domains.' as details
+
+    union all
+
+    select
         'Admin and history functions' as check_name,
         to_regprocedure('public.is_site_admin()') is not null
             and to_regprocedure('public.record_episode_view(uuid)') is not null
