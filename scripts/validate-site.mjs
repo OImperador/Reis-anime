@@ -66,6 +66,7 @@ if (!indexHtml.includes("https://api.jikan.moe")) {
 const requiredDatabaseFeatures = [
     "create table if not exists public.user_favorites",
     "create table if not exists public.anime_change_log",
+    "create table if not exists public.anime_season_embeds",
     "alter table public.user_favorites enable row level security",
     "create policy \"public can read published animes\"",
     "create policy \"admins can read all animes\"",
@@ -73,8 +74,12 @@ const requiredDatabaseFeatures = [
     "create policy \"admins can read anime change log\"",
     "create trigger animes_change_log",
     "create trigger anime_episodes_change_log",
+    "create trigger anime_season_embeds_change_log",
     "create or replace function public.record_episode_progress",
-    "check (provider in ('direct', 'google_drive', 'embed', 'telegram'))"
+    "check (provider in ('direct', 'google_drive', 'embed', 'telegram', 'embedmovies'))",
+    "iframe_url ~* '^https://([a-z0-9-]+\\.)*embedmovies\\.org(/|[?#]|$)'",
+    "anime_episodes_embedmovies_url_check",
+    'create policy "public can read published season embeds"'
 ];
 const setupSqlLower = setupSql.toLowerCase();
 for (const requirement of requiredDatabaseFeatures) {
@@ -95,7 +100,11 @@ const requiredFrontendFeatures = [
     "admin-audit-button",
     'class="skip-link"',
     "telegramPostPath",
-    "telegram-widget.js?1"
+    "telegram-widget.js?1",
+    'from("anime_season_embeds")',
+    "embedMoviesUrl",
+    "data-play-season-embed",
+    "https://*.embedmovies.org"
 ];
 for (const requirement of requiredFrontendFeatures) {
     if (!scriptSource.includes(requirement) && !indexHtml.includes(requirement)) {
@@ -107,7 +116,8 @@ if (!styleSource.includes(":focus-visible") || !styleSource.includes("prefers-re
     issues.push("style.css must retain keyboard focus, reduced-motion support, and semantic hidden states.");
 }
 if (!checkSql.includes("'Favorite and audit access policies'") ||
-    !checkSql.includes("'Anime and episode audit triggers'") ||
+    !checkSql.includes("'Anime, episode, and season embed audit triggers'") ||
+    !checkSql.includes("'EmbedMovies provider constraints'") ||
     !checkSql.includes("'Audit log schema and write restrictions'")) {
     issues.push("supabase-check.sql must verify favorites access and admin audit triggers.");
 }
