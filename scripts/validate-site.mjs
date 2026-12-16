@@ -73,7 +73,8 @@ const requiredDatabaseFeatures = [
     "create policy \"admins can read anime change log\"",
     "create trigger animes_change_log",
     "create trigger anime_episodes_change_log",
-    "create or replace function public.record_episode_progress"
+    "create or replace function public.record_episode_progress",
+    "check (provider in ('direct', 'google_drive', 'embed', 'telegram'))"
 ];
 const setupSqlLower = setupSql.toLowerCase();
 for (const requirement of requiredDatabaseFeatures) {
@@ -92,7 +93,9 @@ const requiredFrontendFeatures = [
     'id="animeAuditHistory"',
     'data-publish-anime',
     "admin-audit-button",
-    'class="skip-link"'
+    'class="skip-link"',
+    "telegramPostPath",
+    "telegram-widget.js?1"
 ];
 for (const requirement of requiredFrontendFeatures) {
     if (!scriptSource.includes(requirement) && !indexHtml.includes(requirement)) {

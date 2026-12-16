@@ -1,6 +1,6 @@
 # Reis Anime
 
-Catalogo publico com contas de usuario, cadastro administrativo protegido por Supabase e player de episodios MP4/WebM, Google Drive e links incorporados.
+Catalogo publico com contas de usuario, cadastro administrativo protegido por Supabase e player de episodios MP4/WebM, Google Drive, YouTube/Vimeo e posts publicos do Telegram.
 
 ## Configuracao do Supabase
 
@@ -23,12 +23,12 @@ Se esquecer a senha, use **Esqueci minha senha** no formulario de login. O link 
 
 No painel do anime, o administrador pode atualizar poster, imagem de destaque, titulo, sinopse, nota, ano, generos, formato, status e classificacao sem remover o anime. Novos animes e episodios sao salvos como rascunho e ficam visiveis apenas para administradores; e possivel pre-visualizar o conteudo, publicar cada item individualmente e escolher a visibilidade dos episodios importados em lote. O botao **Historico** mostra as 100 alteracoes mais recentes, incluindo criacoes e remocoes, com os dados anteriores e posteriores; o detalhe do anime tambem mostra seu historico. Cada anime pode reunir varias temporadas; o numero da temporada e do episodio pode ser editado e o numero do episodio precisa ser unico dentro daquela temporada.
 
-Episodios aceitam video direto MP4/WebM, links compartilhaveis do Google Drive e videos do YouTube ou Vimeo. Os links precisam usar HTTPS; links incorporados sao normalizados para os dominios permitidos pela politica de seguranca e carregados em um iframe isolado. Para o Drive, permita o acesso ao video para quem tiver o link. O servidor de videos diretos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo localmente e sincronizado na conta, selecao de episodio, retomada entre dispositivos e avancao automatica para o proximo nos videos diretos.
+Episodios aceitam video direto MP4/WebM, links compartilhaveis do Google Drive, videos do YouTube/Vimeo e publicacoes de video em canais publicos do Telegram. No Telegram, use o link de uma publicacao publica no formato `https://t.me/canal/123`; links privados nao podem ser incorporados para visitantes. Os links precisam usar HTTPS; incorporacoes sao limitadas aos dominios permitidos pela politica de seguranca. Para o Drive, permita o acesso ao video para quem tiver o link. O servidor de videos diretos precisa permitir leitura e requisicoes de faixa (HTTP Range) para busca e retomada funcionarem. O player oferece controles nativos, selecao de velocidade, progresso salvo localmente e sincronizado na conta, selecao de episodio, retomada entre dispositivos e avancao automatica para o proximo nos videos diretos.
 
 ## Automacoes do catalogo
 
 - **Dados do anime:** no formulario administrativo, busque pelo titulo e escolha uma das correspondencias do Jikan. Poster e metadados sao preenchidos para revisao; nada e salvo ate voce confirmar. A consulta depende de internet, pode sofrer limite de requisicoes do provedor e nao precisa de chave de API.
-- **Episodios em lote:** no formulario de episodio, abra **Importar varios episodios por arquivo**, baixe o modelo e selecione CSV ou JSON. O CSV aceita as colunas `season_number,episode_number,title,video_url,provider` (tambem reconhece cabecalhos em portugues); `provider` pode ser `direct`, `google_drive` ou `embed`. JSON deve ser uma lista desses objetos ou um objeto com a propriedade `episodes`. Cada lote aceita ate 500 episodios; todo o lote e validado antes de uma unica gravacao, e duplicatas/URLs invalidas impedem a importacao completa.
+- **Episodios em lote:** no formulario de episodio, abra **Importar varios episodios por arquivo**, baixe o modelo e selecione CSV ou JSON. O CSV aceita as colunas `season_number,episode_number,title,video_url,provider` (tambem reconhece cabecalhos em portugues); `provider` pode ser `direct`, `google_drive`, `embed` ou `telegram`. Para Telegram, informe o link de um post de video em canal publico. JSON deve ser uma lista desses objetos ou um objeto com a propriedade `episodes`. Cada lote aceita ate 500 episodios; todo o lote e validado antes de uma unica gravacao, e duplicatas/URLs invalidas impedem a importacao completa.
 - **Links de episodio:** ao colar um link, o formulario tenta reconhecer Drive, YouTube/Vimeo ou MP4/WebM e verifica HTTPS e o formato do provedor. A verificacao nao consegue confirmar a disponibilidade real do video nem as permissoes do host; teste a reproducao depois de salvar.
 
 ## Publicacao e verificacao do Supabase

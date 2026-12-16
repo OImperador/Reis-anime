@@ -104,7 +104,7 @@ alter table public.anime_episodes add constraint anime_episodes_season_number_ch
     check (season_number > 0);
 alter table public.anime_episodes drop constraint if exists anime_episodes_provider_check;
 alter table public.anime_episodes add constraint anime_episodes_provider_check
-    check (provider in ('direct', 'google_drive', 'embed'));
+    check (provider in ('direct', 'google_drive', 'embed', 'telegram'));
 alter table public.animes drop constraint if exists animes_publication_status_check;
 alter table public.animes add constraint animes_publication_status_check
     check (publication_status in ('draft', 'published'));

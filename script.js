@@ -720,6 +720,7 @@ const episodeDialog = createDialog("form-modal", `
                 <option value="direct">Video direto (MP4/WebM)</option>
                 <option value="google_drive">Google Drive</option>
                 <option value="embed">YouTube / Vimeo (incorporado)</option>
+                <option value="telegram">Telegram (canal público)</option>
             </select>
         </label>
         <label>Publicação
@@ -752,6 +753,7 @@ const playerDialog = createDialog("player-modal", `
         <video id="animeVideo" controls playsinline preload="metadata"></video>
         <div class="player-frame" id="playerFrame" hidden>
             <iframe id="episodeEmbed" title="Player do episodio" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
+            <div class="telegram-widget-container" id="telegramWidgetContainer" hidden></div>
             <div class="player-loading" id="playerLoading" role="status">
                 <span class="player-loading-spinner" aria-hidden="true"></span>
                 <span>Carregando player...</span>
@@ -1837,11 +1839,21 @@ function safeEmbedUrl(value) {
     return null;
 }
 
+function telegramPostPath(value) {
+    const secureUrl = getSecureWebUrl(value);
+    if (!secureUrl) return null;
+    const url = new URL(secureUrl);
+    if (!["t.me", "www.t.me"].includes(url.hostname)) return null;
+    const match = url.pathname.match(/^\/([A-Za-z0-9_]{5,32})\/([1-9]\d*)\/?$/);
+    return match ? `${match[1]}/${match[2]}` : null;
+}
+
 function detectEpisodeProvider(value) {
     const secureUrl = getSecureWebUrl(value);
     if (!secureUrl) return null;
     const url = new URL(secureUrl);
     if (url.hostname === "drive.google.com") return "google_drive";
+    if (telegramPostPath(secureUrl)) return "telegram";
     if (["youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com", "vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(url.hostname)) {
         return "embed";
     }
@@ -1853,6 +1865,7 @@ function normalizedEpisodeVideoUrl(value, provider) {
     const secureUrl = getSecureWebUrl(value);
     if (!secureUrl) return null;
     if (provider === "google_drive") return googleDrivePreviewUrl(secureUrl) ? secureUrl : null;
+    if (provider === "telegram") return telegramPostPath(secureUrl) ? secureUrl : null;
     if (provider === "embed") return safeEmbedUrl(secureUrl);
     if (provider === "direct") return secureUrl;
     return null;
@@ -1882,7 +1895,9 @@ function updateEpisodeLinkStatus(allowDetection) {
             ? "Esse link não parece ser um arquivo compartilhável válido do Google Drive."
             : provider === "embed"
                 ? "Incorporação disponível apenas para vídeos válidos do YouTube ou Vimeo."
-                : "A URL é HTTPS, mas a fonte direta deve servir vídeo MP4 ou WebM.";
+                : provider === "telegram"
+                    ? "Use o link de uma publicação de vídeo em canal público do Telegram."
+                    : "A URL é HTTPS, mas a fonte direta deve servir vídeo MP4 ou WebM.";
         status.dataset.kind = "error";
         return;
     }
@@ -1891,6 +1906,8 @@ function updateEpisodeLinkStatus(allowDetection) {
         status.textContent = "Google Drive reconhecido. Confirme que o arquivo permite acesso a quem tem o link.";
     } else if (provider === "embed") {
         status.textContent = "YouTube/Vimeo reconhecido e link de incorporação válido.";
+    } else if (provider === "telegram") {
+        status.textContent = "Publicação pública do Telegram reconhecida.";
     } else if (!/\.(mp4|webm)$/i.test(new URL(secureUrl).pathname)) {
         status.dataset.kind = "warning";
         status.textContent = "URL HTTPS válida. Confirme que o servidor entrega vídeo MP4/WebM e permite reprodução.";
@@ -1999,6 +2016,8 @@ function prepareBulkEpisodes(records, anime) {
             video_direto: "direct",
             google_drive: "google_drive",
             drive: "google_drive",
+            telegram: "telegram",
+            telegram_embed: "telegram",
             embed: "embed",
             youtube: "embed",
             vimeo: "embed"
@@ -2009,7 +2028,7 @@ function prepareBulkEpisodes(records, anime) {
         if (!provider) throw new Error(`${rowLabel}: fonte "${providerValue}" não reconhecida.`);
         const videoUrl = normalizedEpisodeVideoUrl(rawUrl, provider);
         if (!videoUrl) {
-            throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS, Drive, YouTube ou Vimeo.`);
+            throw new Error(`${rowLabel}: link inválido para a fonte ${provider}. Confira HTTPS, Drive, YouTube, Vimeo ou uma publicação pública do Telegram.`);
         }
 
         const key = `${seasonNumber}:${episodeNumber}`;
@@ -2145,7 +2164,7 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
         message.textContent = "Use uma URL HTTPS valida, sem usuario ou senha no endereco.";
         return;
     }
-    if (!["direct", "google_drive", "embed"].includes(provider)) {
+    if (!["direct", "google_drive", "embed", "telegram"].includes(provider)) {
         message.textContent = "Escolha uma fonte de video valida.";
         return;
     }
@@ -2155,7 +2174,11 @@ episodeDialog.querySelector("#addEpisodeForm").addEventListener("submit", async 
     }
     const embedUrl = provider === "embed" ? safeEmbedUrl(videoUrl) : null;
     if (provider === "embed" && !embedUrl) {
-        message.textContent = "Incorporados aceitam links de videos do YouTube ou Vimeo.";
+        message.textContent = "Incorporados aceitam links de vídeos do YouTube ou Vimeo.";
+        return;
+    }
+    if (provider === "telegram" && !telegramPostPath(videoUrl)) {
+        message.textContent = "Use o link de uma publicação de vídeo em canal público do Telegram.";
         return;
     }
     const episode = {
@@ -2348,6 +2371,7 @@ function playEpisode(index, autoplay) {
     const embed = document.querySelector("#episodeEmbed");
     const playerFrame = document.querySelector("#playerFrame");
     const playerLoading = document.querySelector("#playerLoading");
+    const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
     document.querySelector("#playerAnimeTitle").textContent = activeAnime.title;
     document.querySelector("#playerEpisodeTitle").textContent = `Temporada ${episode.season_number || 1} · ${episode.episode_number}. ${episode.title || `Episodio ${episode.episode_number}`}`;
     document.querySelector("#playerMessage").textContent = "";
@@ -2361,18 +2385,47 @@ function playEpisode(index, autoplay) {
     embed.hidden = true;
     embed.removeAttribute("src");
     embed.onload = null;
-    playerFrame.hidden = true;
-    playerFrame.classList.remove("is-loaded");
+    telegramWidgetContainer.replaceChildren();
+    telegramWidgetContainer.hidden = true;
+    playerFrame.classList.remove("is-telegram");
     playerFrame.hidden = true;
     playerFrame.classList.remove("is-loaded");
     playerLoading.hidden = false;
     video.hidden = episode.provider && episode.provider !== "direct";
     document.querySelector("#playbackRateLabel").hidden = video.hidden;
     if (video.hidden) {
+        const telegramPost = episode.provider === "telegram" ? telegramPostPath(episode.video_url) : null;
         const embedUrl = episode.provider === "google_drive"
             ? googleDrivePreviewUrl(episode.video_url)
-            : safeEmbedUrl(episode.video_url);
-        if (!embedUrl) {
+            : episode.provider === "telegram"
+                ? null
+                : safeEmbedUrl(episode.video_url);
+        if (episode.provider === "telegram" && telegramPost) {
+            playerFrame.hidden = false;
+            playerFrame.classList.add("is-telegram");
+            telegramWidgetContainer.hidden = false;
+            const telegramWidget = document.createElement("script");
+            telegramWidget.async = true;
+            telegramWidget.src = "https://telegram.org/js/telegram-widget.js?1";
+            telegramWidget.dataset.telegramPost = telegramPost;
+            telegramWidget.dataset.width = "100%";
+            telegramWidget.dataset.dark = "1";
+            telegramWidget.onload = () => {
+                playerLoading.hidden = true;
+                playerFrame.classList.add("is-loaded");
+            };
+            telegramWidget.onerror = () => {
+                playerLoading.hidden = true;
+                document.querySelector("#playerMessage").textContent =
+                    "Não foi possível carregar a publicação pública do Telegram.";
+                console.error("Falha ao carregar o widget público do Telegram.");
+            };
+            telegramWidgetContainer.append(telegramWidget);
+            document.querySelector("#playerMessage").textContent =
+                "A publicação precisa continuar pública para que todos possam assistir.";
+            openLink.href = episode.video_url;
+            openLink.hidden = false;
+        } else if (!embedUrl) {
             document.querySelector("#playerMessage").textContent = "O link incorporado deste episodio nao e valido.";
         } else {
             embed.title = `${activeAnime.title} - ${episode.title || `Episodio ${episode.episode_number}`}`;
@@ -2442,6 +2495,8 @@ document.querySelector("#nextEpisode").addEventListener("click", () => playEpiso
 playerDialog.addEventListener("close", () => {
     const video = document.querySelector("#animeVideo");
     const embed = document.querySelector("#episodeEmbed");
+    const telegramWidgetContainer = document.querySelector("#telegramWidgetContainer");
+    const playerFrame = document.querySelector("#playerFrame");
     if (activePlayingEpisode) {
         void saveEpisodeProgress(activePlayingEpisode, video.currentTime, video.duration, true);
     }
@@ -2451,6 +2506,9 @@ playerDialog.addEventListener("close", () => {
     video.removeAttribute("src");
     video.load();
     embed.removeAttribute("src");
+    telegramWidgetContainer.replaceChildren();
+    telegramWidgetContainer.hidden = true;
+    playerFrame.classList.remove("is-telegram");
     document.querySelector("#playerOpenLink").hidden = true;
     activePlayingEpisode = null;
     embed.hidden = true;
