@@ -30,8 +30,11 @@ with checks as (
 
     select
         'EmbedMovies provider constraints' as check_name,
-        count(*) = 2 and bool_and(pg_get_constraintdef(con.oid) ilike '%embedmovies%') as passed,
-        'Episode EmbedMovies links must use the approved provider and HTTPS domain.' as details
+        count(*) = 2
+            and bool_and(pg_get_constraintdef(con.oid) ilike '%embedmovies%')
+            and bool_or(con.conname = 'anime_episodes_embedmovies_url_check'
+                and pg_get_constraintdef(con.oid) ilike '%myembed.biz%') as passed,
+        'Episode EmbedMovies links must use an approved provider domain over HTTPS.' as details
     from pg_constraint as con
     join pg_class as relation on relation.oid = con.conrelid
     join pg_namespace as nsp on nsp.oid = relation.relnamespace
